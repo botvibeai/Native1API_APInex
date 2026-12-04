@@ -1,4 +1,48 @@
-User-agent: *
+# Native1API — robots.txt
+# Policy: be found and cited by AI search and agents. No model training on our content.
+# Use policy: search=yes, ai-input=yes, ai-train=no, use=reference
+# (Content-Signal is Cloudflare's vocabulary, based on the IETF aipref work.
+#  It states what a crawler may DO with content after fetching it.
+#  Allow/Disallow below states who may FETCH it. They are separate decisions.
+#  Content-Signal is a preference, honored voluntarily — it is not enforcement.
+#  The Disallow lines below are the enforcement for the training crawlers.)
+
+# --- Training crawlers: opt out of model training ---
+# GPTBot (OpenAI training), ClaudeBot (Anthropic training),
+# CCBot (Common Crawl — many models train on it), Bytespider (ByteDance),
+# meta-externalagent (Meta), Amazonbot (Amazon),
+# Google-Extended + Applebot-Extended (control tokens for Gemini / Apple training)
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: meta-externalagent
+User-agent: Amazonbot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+Disallow: /
+
+# --- AI search + user fetchers: allowed (this is how agents find and cite you) ---
+# OAI-SearchBot (ChatGPT search), Claude-SearchBot, PerplexityBot,
+# ChatGPT-User / Claude-User / Perplexity-User (fetch one page when a user asks)
+User-agent: OAI-SearchBot
+User-agent: Claude-SearchBot
+User-agent: PerplexityBot
+User-agent: ChatGPT-User
+User-agent: Claude-User
+User-agent: Perplexity-User
+Content-Signal: search=yes, ai-input=yes, ai-train=no, use=reference
 Allow: /
+
+# --- Everyone else, including Googlebot (Google Search + AI Overviews) and Bingbot ---
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=no, use=reference
+Allow: /
+Disallow: /admin/
+Disallow: /app/
+Disallow: /billing/
+Disallow: /accounts/
+Disallow: /api/
+Disallow: /v1/
 
 Sitemap: https://native1api.com/sitemap.xml

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { applyRouteSeo } from './seo'
 
 export type PublicBrand = {
   name: string
@@ -52,10 +53,8 @@ export function siteHost() {
 
 export function applyDocumentBrand(brand: PublicBrand = current) {
   if (typeof document === 'undefined') return
-  const suffix = document.title.includes('—') ? document.title.slice(document.title.indexOf('—')) : '— Unified AI Gateway & LLM Gateway (Over 50 AI Models)'
-  document.title = `${brand.name} ${suffix}`.replace(/\s+/g, ' ').trim()
-  const site = document.querySelector('meta[property="og:site_name"]')
-  if (site) site.setAttribute('content', brand.name)
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+  applyRouteSeo(pathname, brand)
 }
 
 export function loadBrand() {

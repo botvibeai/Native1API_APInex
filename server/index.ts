@@ -13,6 +13,14 @@ import { startPaymentInvoiceExpiryJob } from './paymentExpiry.js'
 import './seed.js'
 import { importCatalogFiles } from './catalogImport.js'
 import { sanitizeErrorMessage } from './upstreamFallback.js'
+import { publicBrand } from '../shared/brand.js'
+import { applySeoToHtml } from './seoHtml.js'
+import {
+  CONTENT_SIGNAL_HEADER,
+  isPublicMarkdownRoute,
+  prefersMarkdown,
+  renderRouteMarkdown,
+} from './agentMarkdown.js'
 
 importCatalogFiles()
 
@@ -318,7 +326,7 @@ if (!isProd || !hasDist) {
   app.get('/robots.txt', async (_req, reply) => {
     const p = resolve(process.cwd(), 'public/robots.txt')
     if (existsSync(p)) {
-      reply.type('text/plain')
+      reply.type('text/plain; charset=utf-8')
       return reply.send(readFileSync(p, 'utf-8'))
     }
     return reply.code(404).send('Not Found')
@@ -345,12 +353,45 @@ app.get('/.well-known/ai-plugin.json', async (_req, reply) => {
 
 await registerRoutes(app)
 
+const sendAgentMarkdownIfRequested = (
+  request: import('fastify').FastifyRequest,
+  reply: import('fastify').FastifyReply,
+) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return null
+  const url = request.url || '/'
+  if (!isPublicMarkdownRoute(url)) return null
+  if (!prefersMarkdown(request.headers.accept)) return null
+  const { markdown, tokens } = renderRouteMarkdown(url)
+  reply.header('Vary', 'Accept')
+  reply.header('x-markdown-tokens', String(tokens))
+  reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+  reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  reply.type('text/markdown; charset=utf-8')
+  return reply.send(request.method === 'HEAD' ? '' : markdown)
+}
+
 if (isProd) {
   const { default: fastifyStatic } = await import('@fastify/static')
   if (hasDist) {
+    const distIndexPath = resolve(distDir, 'index.html')
+    const distIndexTemplate = existsSync(distIndexPath) ? readFileSync(distIndexPath, 'utf-8') : ''
+    const sendProdSpaHtml = (url: string, method: string, reply: import('fastify').FastifyReply) => {
+      if (!distIndexTemplate) {
+        return reply.code(404).send('Not Found')
+      }
+      const brand = publicBrand()
+      const html = applySeoToHtml(distIndexTemplate, url, brand.name, brand.siteUrl)
+      reply.header('Vary', 'Accept')
+      reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+      reply.header('Cache-Control', 'public, max-age=0, must-revalidate')
+      reply.type('text/html; charset=utf-8')
+      return reply.send(method === 'HEAD' ? '' : html)
+    }
+
     await app.register(fastifyStatic, {
       root: distDir,
       prefix: '/',
+      index: false,
       wildcard: false,
       dotfiles: 'allow',
       setHeaders: (res, pathName) => {
@@ -363,6 +404,13 @@ if (isProd) {
         }
       },
     })
+
+    app.get('/', async (request, reply) => {
+      const md = sendAgentMarkdownIfRequested(request, reply)
+      if (md) return md
+      return sendProdSpaHtml(request.url || '/', request.method, reply)
+    })
+
     app.setNotFoundHandler(async (request, reply) => {
       const url = request.url || ''
       if (url === '/sitemap.xml' || url.startsWith('/sitemap.xml?')) {
@@ -375,7 +423,7 @@ if (isProd) {
       if (url === '/robots.txt' || url.startsWith('/robots.txt?')) {
         const p = resolve(process.cwd(), 'public/robots.txt')
         if (existsSync(p)) {
-          reply.type('text/plain')
+          reply.type('text/plain; charset=utf-8')
           return reply.send(readFileSync(p, 'utf-8'))
         }
       }
@@ -393,7 +441,9 @@ if (isProd) {
         return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'Not Found' })
       }
       if (request.method === 'GET' || request.method === 'HEAD') {
-        return reply.sendFile('index.html')
+        const md = sendAgentMarkdownIfRequested(request, reply)
+        if (md) return md
+        return sendProdSpaHtml(url, request.method, reply)
       }
       return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'Not Found' })
     })
@@ -409,8 +459,8 @@ if (isProd) {
     appType: 'spa',
   })
 
-  app.setNotFoundHandler((request, reply) => {
-    const url = request.url || ''
+  app.setNotFoundHandler(async (request, reply) => {
+    const url = request.url || '/'
     if (url === '/v1' || url.startsWith('/v1/') || url.startsWith('/v1?')) {
       return reply.code(404).send({
         error: {
@@ -424,6 +474,40 @@ if (isProd) {
     if (url === '/api' || url.startsWith('/api/') || url.startsWith('/api?')) {
       return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'Not Found' })
     }
+
+    const md = sendAgentMarkdownIfRequested(request, reply)
+    if (md) return md
+
+    const reqPath = url.split('?')[0] || '/'
+    const isAssetOrModule =
+      reqPath.startsWith('/@') ||
+      reqPath.startsWith('/src/') ||
+      reqPath.startsWith('/node_modules/') ||
+      reqPath.startsWith('/assets/') ||
+      reqPath.startsWith('/brand/') ||
+      reqPath.startsWith('/fonts/') ||
+      /\.[a-z0-9]{1,8}$/i.test(reqPath)
+    const accept = String(request.headers.accept ?? '*/*').toLowerCase()
+    const wantsHtml = accept.includes('text/html') || accept.includes('*/*')
+
+    if ((request.method === 'GET' || request.method === 'HEAD') && !isAssetOrModule && wantsHtml) {
+      try {
+        const indexPath = resolve(process.cwd(), 'index.html')
+        const rawTemplate = readFileSync(indexPath, 'utf-8')
+        const transformed = await vite.transformIndexHtml(url, rawTemplate)
+        const brand = publicBrand()
+        const html = applySeoToHtml(transformed, url, brand.name, brand.siteUrl)
+        reply.header('Vary', 'Accept')
+        reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+        reply.header('Cache-Control', 'no-cache')
+        reply.type('text/html; charset=utf-8')
+        return reply.send(request.method === 'HEAD' ? '' : html)
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error)
+        request.log.error(err)
+      }
+    }
+
     reply.hijack()
     vite.middlewares(request.raw, reply.raw, (err?: unknown) => {
       if (reply.raw.writableEnded) return

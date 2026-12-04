@@ -58,6 +58,8 @@ import {
   DevSubscriptionPage,
 } from './developers/pages'
 import { isAdminConsoleHost } from '../shared/adminHosts'
+import { getBrand } from './lib/brand'
+import { applyRouteSeo } from './lib/seo'
 
 function adminUiAllowed() {
   if (typeof window === 'undefined') return false
@@ -76,12 +78,21 @@ function ReferralLandingRedirect() {
   return <Navigate to={code ? `/login?ref=${encodeURIComponent(code)}` : '/login'} replace />
 }
 
+function RouteSeoSync() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    applyRouteSeo(pathname, getBrand())
+  }, [pathname])
+  return null
+}
+
 export default function App() {
   const showAdmin = adminUiAllowed()
 
   return (
     <ToastProvider>
       <BrowserRouter>
+        <RouteSeoSync />
 
         <Routes>
           <Route path="/" element={<Landing />} />
