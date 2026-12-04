@@ -113,11 +113,11 @@ export function Models() {
     <div className="page models-page">
       <div className="page-header models-page-header">
         <div>
-          <h1>Models & Pricing</h1>
+          <h1>AI Gateway Models &amp; Pricing</h1>
           <p>
             {loading && models.length === 0
               ? 'Loading catalog…'
-              : `${models.length} active models across OpenAI, Anthropic, Gemini, DeepSeek & open weights`}
+              : `${models.length} active LLM gateway models across OpenAI, Anthropic, Gemini, DeepSeek & open weights`}
           </p>
         </div>
       </div>

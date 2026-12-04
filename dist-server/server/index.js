@@ -277,13 +277,12 @@ const { resolve } = await import('node:path');
 const { existsSync, readFileSync } = await import('node:fs');
 const distDir = resolve(process.cwd(), 'dist');
 const hasDist = existsSync(distDir);
-const isProd = process.env.NODE_ENV === 'production' || hasDist;
-if (hasDist && !process.env.NODE_ENV) {
-    process.env.NODE_ENV = 'production';
-}
-// In dev mode (no dist/), register direct routes for sitemap and robots.txt.
-// In prod mode, @fastify/static serves them directly from dist/ (copied from public/ during vite build).
-if (!hasDist) {
+const isCompiledBuild = import.meta.url.includes('dist-server') ||
+    Boolean(process.argv[1]?.includes('dist-server'));
+const isProd = process.env.NODE_ENV === 'production' || (isCompiledBuild && hasDist);
+// In dev mode (Vite middleware) or when dist/ is missing, serve sitemap.xml and robots.txt directly.
+// In prod mode with dist/, @fastify/static serves them directly from dist/ (copied from public/ during vite build).
+if (!isProd || !hasDist) {
     app.get('/sitemap.xml', async (_req, reply) => {
         const p = resolve(process.cwd(), 'public/sitemap.xml');
         if (existsSync(p)) {

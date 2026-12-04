@@ -59,9 +59,9 @@ export function PublicDocs() {
   return (
     <article className="pub-legal">
       <header className="pub-legal-head">
-        <span className="pub-legal-kicker">Setup</span>
-        <h1>Connect a client</h1>
-        <p>One origin, one secret. After sign-in the wizard writes the real key into the file for you.</p>
+        <span className="pub-legal-kicker">LLM Gateway Setup</span>
+        <h1>Connect to our AI gateway</h1>
+        <p>One origin, one key—compatible with clients migrating from other LLM gateways. After sign-in, the wizard writes the real key into your config.</p>
       </header>
 
       <section className="pub-legal-block">

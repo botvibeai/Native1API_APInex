@@ -1,6 +1,6 @@
 import { db, id, nowIso, getSetting, setSetting } from './db.js';
 import { hashPassword, verifyPassword } from './auth.js';
-import { APINEX_CATALOG_DEFAULTS } from './providerKeys.js';
+import { APINEX_CATALOG_DEFAULTS, secretHint } from './providerKeys.js';
 const adminEmail = 'admin@localhost';
 export function ensureAdminUser() {
     const adminPassword = (process.env.ADMIN_PASSWORD ?? '').trim();
@@ -33,15 +33,16 @@ export function ensureAdminUser() {
 export function ensureUpstreamAndPricing() {
     const envUpstreamKey = (process.env.UPSTREAM_API_KEY ?? '').trim();
     if (envUpstreamKey) {
-        const existing = db
-            .prepare('SELECT id, secret, status FROM provider_keys WHERE provider = ?')
-            .all('apinex');
-        const match = existing.find((k) => k.secret === envUpstreamKey);
-        if (!match) {
+        const existingBySecret = db
+            .prepare('SELECT id, provider, status FROM provider_keys WHERE secret = ?')
+            .get(envUpstreamKey);
+        if (!existingBySecret) {
             db.prepare(`
-        INSERT INTO provider_keys (id, provider, email, secret, status, created_at, updated_at, priority)
-        VALUES (?, ?, ?, ?, 'healthy', ?, ?, 1)
-      `).run(id('pkey'), 'apinex', 'master@upstream', envUpstreamKey, nowIso(), nowIso());
+        INSERT INTO provider_keys
+          (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status,
+           last_synced_at, last_error, low_balance_notified_at, low_balance_notified_json, priority, proxy_index, meta_json, created_at)
+        VALUES (?, 'apinex', 'master@upstream', ?, ?, 0, 0, 'active', NULL, NULL, NULL, '{}', 1, NULL, '{}', ?)
+      `).run(id('pkey'), envUpstreamKey, secretHint(envUpstreamKey), nowIso());
             console.log('[seed] Configured master UPSTREAM_API_KEY from environment into active provider pool');
         }
     }

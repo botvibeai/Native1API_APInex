@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { fetch as undiciFetch } from 'undici';
-import { markProviderSecretFailed, pickProviderSecretTargets, } from './providerKeys.js';
+import { getApinexBaseUrl, markProviderSecretFailed, pickProviderSecretTargets, } from './providerKeys.js';
 import { dispatcherForProxyIndex } from './providerProxy.js';
 import { db, id, nowIso, touchUserLastSeen } from './db.js';
 import { assertSafeUpstreamUrl, sanitizeErrorMessage } from './upstreamFallback.js';
@@ -52,8 +52,8 @@ function isGatewayUpstream(value) {
 }
 function baseUrlsForUpstream(provider) {
     if (provider === 'apinex')
-        return ['https://api.apinex.bond/v1'];
-    return ['https://api.apinex.bond/v1'];
+        return [getApinexBaseUrl()];
+    return [getApinexBaseUrl()];
 }
 /**
  * Per-model upstream fallback chains. When the primary upstream is unavailable

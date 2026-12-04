@@ -150,8 +150,8 @@ export function PricingPage() {
         <section className="pricing-models-card">
           <div className="pricing-section-top">
             <div className="pricing-section-title-wrap">
-              <h2>Pay-As-You-Go Models</h2>
-              <p>One flat <BrandName /> rate covers both input and output. Zero split markup.</p>
+              <h2>Pay-As-You-Go LLM Gateway Models</h2>
+              <p>One flat <BrandName /> AI gateway rate covers both input and output—simpler than other LLM gateways with zero split markup.</p>
             </div>
           </div>
 
@@ -175,6 +175,7 @@ export function PricingPage() {
             <input
               type="text"
               placeholder="Search models…"
+              aria-label="Search models"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="pricing-search-input"

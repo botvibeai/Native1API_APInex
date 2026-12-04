@@ -142,7 +142,7 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
         {/* Controls: Custom Model Picker & Volume Slider */}
         <div className="lp-deck-controls">
           <div className="lp-deck-field has-model-picker" ref={modelPickRef}>
-            <label id="model-picker-label" className="lp-deck-label">Target Model</label>
+            <span id="model-picker-label" className="lp-deck-label">Target Model</span>
             <div className="lp-model-picker-wrap">
               <button
                 type="button"
@@ -150,7 +150,6 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
                 onClick={() => setModelOpen((o) => !o)}
                 aria-expanded={modelOpen}
                 aria-haspopup="listbox"
-                aria-labelledby="model-picker-label"
                 aria-label={selected ? `Target model: ${selected.name}` : 'Select target model'}
               >
                 {selected ? (
@@ -174,7 +173,7 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
               </button>
 
               {modelOpen && (
-                <div className="lp-model-dropdown" role="listbox" aria-label="Available models">
+                <div className="lp-model-dropdown">
                   <div className="lp-model-search-wrap">
                     <input
                       id="model-search-input"
@@ -187,7 +186,7 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
                       autoFocus
                     />
                   </div>
-                  <div className="lp-model-list">
+                  <div className="lp-model-list" role="listbox" aria-label="Available models">
                     {filteredOptions.map((m) => (
                       <button
                         key={m.id}
@@ -226,10 +225,6 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
               max="100"
               step="1"
               value={millions}
-              aria-label="Monthly token volume in millions"
-              aria-valuemin={1}
-              aria-valuemax={100}
-              aria-valuenow={millions}
               onChange={(e) => setMillions(Number(e.target.value))}
               className="lp-slider"
             />
@@ -258,7 +253,7 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
 
           <div className="lp-duel-card lp-duel-ours">
             <div className="lp-duel-header">
-              <span className="lp-duel-tag is-ours"><BrandName /> Gateway</span>
+              <span className="lp-duel-tag is-ours"><BrandName /> AI Gateway</span>
               {savingsMult ? (
                 <span className="lp-savings-badge">
                   Up to {savingsMult}× cheaper
@@ -403,11 +398,11 @@ export function Landing() {
         >
           <h1 className="lp-hero-headline">
             Every AI Model. <br />
-            <span className="lp-hero-gradient-text">One Unified Balance.</span>
+            <span className="lp-hero-gradient-text">One Unified AI Gateway.</span>
           </h1>
 
           <p className="lp-hero-desc">
-            Access Claude, DeepSeek, GPT, and more models up to 15x cheaper than official list rates. Connect through a single universal API key.
+            A fast, unified LLM gateway for Claude, DeepSeek, GPT, and Gemini—up to 15× cheaper than official list rates with one universal API key.
           </p>
 
           <div className="lp-metric-pill">
@@ -440,12 +435,12 @@ export function Landing() {
       {/* Vernacular AI & Voucher Tiers Section */}
       <section style={{ maxWidth: 1200, margin: '80px auto', padding: '0 24px' }}>
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
-          <span className="lp-duel-tag" style={{ display: 'inline-block', marginBottom: 12 }}>Native Promo & Voucher Packs</span>
+          <span className="lp-duel-tag" style={{ display: 'inline-block', marginBottom: 12 }}>AI Gateway Promo &amp; Voucher Packs</span>
           <h2 style={{ fontSize: '2.25rem', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.02em', marginBottom: 16 }}>
-            Up to 15× Cheaper Than Official LLM Pricing
+            An LLM Gateway Up to 15× Cheaper Than Direct Pricing
           </h2>
           <p style={{ maxWidth: 700, margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6 }}>
-            Redeem sachet voucher codes instantly in your dashboard or top up securely via UPI and local digital wallets powered by APInexGate.
+            Outperforming traditional LLM gateways on price and simplicity—redeem sachet voucher codes instantly or top up via UPI and local wallets on one unified AI gateway.
           </p>
         </div>
 
@@ -453,22 +448,22 @@ export function Landing() {
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Student / Sachet Pack</h3>
             <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹99 / ~$1.06</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>1.5M blended wallet tokens plus daily free tier access, redeemable via native promo vouchers.</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>1.5M blended wallet tokens plus daily free tier access in our AI gateway, redeemable via native promo vouchers.</p>
           </div>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Creator / Pro Pack</h3>
             <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹199 / ~$2.14</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>3.5M blended wallet tokens with upgraded RPM rate limits and subscription pool allocation.</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>3.5M blended wallet tokens with higher LLM gateway RPM limits and subscription pool allocation.</p>
           </div>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Developer Pack</h3>
             <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹499 / ~$5.37</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>9.0M blended wallet tokens optimized for coding assistants, Cursor, and OpenAI/Anthropic SDK workflows.</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>9.0M blended wallet tokens built for coding assistants, Cursor, and drop-in LLM gateway SDK workflows.</p>
           </div>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Agency / API Pack</h3>
             <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹999 / ~$10.74</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>18.5M blended wallet tokens with volume-discounted rates for regional SaaS builders and applications.</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>18.5M blended wallet tokens with volume rates designed for SaaS builders migrating from costly LLM gateways.</p>
           </div>
         </div>
       </section>
@@ -477,22 +472,22 @@ export function Landing() {
       <section style={{ maxWidth: 900, margin: '80px auto', padding: '0 24px' }}>
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <h2 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 12 }}>Frequently Asked Questions</h2>
-          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about <BrandName /> routing and sachet vouchers.</p>
+          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about the <BrandName /> AI gateway, routing, and sachet vouchers.</p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {[
             {
-              q: 'How does Native1API provide lower pricing than official providers?',
-              a: 'We leverage optimized multi-model wholesale routing across output-heavy flagship models like Claude Opus and GPT-6, passing up to 15x savings directly to developers while managing flat retail rates.'
+              q: 'How does the Native1API LLM gateway deliver lower pricing than direct providers?',
+              a: 'Our AI gateway optimizes multi-model routing across flagship models like Claude Opus and GPT-6, passing up to 15x savings directly to developers with predictable flat rates.'
             },
             {
               q: 'How do UPI and sachet voucher redemptions work?',
-              a: 'You can instantly redeem sachet voucher codes in your dashboard or top up securely via UPI, Indian cards, and local digital wallets. Wallet credits are applied immediately to your USD balance.'
+              a: 'You can instantly redeem sachet voucher codes in your dashboard or top up securely via UPI, Indian cards, and local digital wallets. Wallet credits apply immediately to your AI gateway USD balance.'
             },
             {
-              q: 'Is Native1API fully compatible with OpenAI and Anthropic SDKs?',
-              a: 'Yes! Our gateway provides drop-in compatibility for /v1/chat/completions, /v1/messages, and /v1/responses. Simply replace your base URL and use your gateway-issued customer key.'
+              q: 'Can I migrate from other LLM gateways using OpenAI or Anthropic SDKs?',
+              a: 'Yes! Our LLM gateway provides drop-in compatibility for /v1/chat/completions, /v1/messages, and /v1/responses. Simply swap your base URL from other LLM gateways and use your Native1API key.'
             },
             {
               q: 'How do subscription pools and daily free allowances work?',
@@ -531,7 +526,7 @@ export function Landing() {
               <strong style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}><BrandName /></strong>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.6 }}>
-              The unified multi-protocol AI gateway platform. One API key for every model with optimized sachet voucher pricing and UPI checkout.
+              The unified multi-protocol AI gateway and LLM gateway platform. One API key for every model—built to replace fragmented LLM gateways with optimized sachet voucher pricing and UPI checkout.
             </p>
           </div>
           <div>
@@ -562,7 +557,7 @@ export function Landing() {
         </div>
         <div style={{ maxWidth: 1200, margin: '0 auto', paddingTop: 24, borderTop: '1px solid var(--border, rgba(255,255,255,0.05))', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
           <span>© 2026 <BrandName />. All rights reserved.</span>
-          <span>Powered by APInex multi-protocol gateway architecture.</span>
+          <span>Powered by <BrandName /> multi-protocol LLM gateway architecture.</span>
         </div>
       </footer>
     </div>

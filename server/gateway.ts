@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { fetch as undiciFetch, type Dispatcher } from 'undici'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import {
+  getApinexBaseUrl,
   markProviderSecretFailed,
   pickProviderSecretTargets,
   type ProviderSecretTarget,
@@ -95,8 +96,8 @@ function isGatewayUpstream(value: string): value is 'apinex' {
 }
 
 function baseUrlsForUpstream(provider: GatewayUpstream) {
-  if (provider === 'apinex') return ['https://api.apinex.bond/v1']
-  return ['https://api.apinex.bond/v1']
+  if (provider === 'apinex') return [getApinexBaseUrl()]
+  return [getApinexBaseUrl()]
 }
 
 /**

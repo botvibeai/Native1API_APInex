@@ -21,7 +21,11 @@ export {
   sanitizeModelName,
 }
 
-export const APINEX_BASE_URL = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1')
+export function getApinexBaseUrl(): string {
+  return getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1')
+}
+
+export const APINEX_BASE_URL = getApinexBaseUrl()
 export const APINEX_PUBLIC_MODELS_URL = 'https://apinex.bond/api/public/models'
 
 export const MODEL_CATEGORIES = [
@@ -362,7 +366,7 @@ export async function fetchApinexBalanceAndSubscription(secret: string, proxyInd
 
   try {
     const balRes = await proxiedFetchSafeRedirect(
-      `${APINEX_BASE_URL}/balance`,
+      `${getApinexBaseUrl()}/balance`,
       {
         method: 'GET',
         headers: {
@@ -410,7 +414,7 @@ export async function fetchApinexBalanceAndSubscription(secret: string, proxyInd
 
   try {
     const subRes = await proxiedFetchSafeRedirect(
-      `${APINEX_BASE_URL}/subscription`,
+      `${getApinexBaseUrl()}/subscription`,
       {
         method: 'GET',
         headers: {
@@ -874,7 +878,7 @@ export async function fetchCatalogModels(
       const [publicMeta, response] = await Promise.all([
         fetchApinexPublicMetadata(key.proxy_index ?? null),
         proxiedFetchSafeRedirect(
-          `${APINEX_BASE_URL}/models`,
+          `${getApinexBaseUrl()}/models`,
           {
             headers: {
               Authorization: `Bearer ${key.secret}`,

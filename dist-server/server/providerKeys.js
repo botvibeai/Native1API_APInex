@@ -5,7 +5,10 @@ import { proxiedFetch } from './providerProxy.js';
 import { assertSafeUpstreamUrl } from './upstreamFallback.js';
 import { displayNameFromId, isValidModelId, isValidModelName, sanitizeModelName, } from '../shared/modelValidation.js';
 export { displayNameFromId, isValidModelId, isValidModelName, sanitizeModelName, };
-export const APINEX_BASE_URL = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1');
+export function getApinexBaseUrl() {
+    return getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1');
+}
+export const APINEX_BASE_URL = getApinexBaseUrl();
 export const APINEX_PUBLIC_MODELS_URL = 'https://apinex.bond/api/public/models';
 export const MODEL_CATEGORIES = [
     'Free',
@@ -254,7 +257,7 @@ export async function fetchApinexBalanceAndSubscription(secret, proxyIndex = nul
     let subscriptionAllowed = null;
     let lastError = null;
     try {
-        const balRes = await proxiedFetchSafeRedirect(`${APINEX_BASE_URL}/balance`, {
+        const balRes = await proxiedFetchSafeRedirect(`${getApinexBaseUrl()}/balance`, {
             method: 'GET',
             headers: {
                 Authorization: `Bearer ${secret}`,
@@ -287,7 +290,7 @@ export async function fetchApinexBalanceAndSubscription(secret, proxyIndex = nul
         lastError = err instanceof Error ? err.message : String(err);
     }
     try {
-        const subRes = await proxiedFetchSafeRedirect(`${APINEX_BASE_URL}/subscription`, {
+        const subRes = await proxiedFetchSafeRedirect(`${getApinexBaseUrl()}/subscription`, {
             method: 'GET',
             headers: {
                 Authorization: `Bearer ${secret}`,
@@ -638,7 +641,7 @@ export async function fetchCatalogModels(category, upstreamProvider = 'apinex') 
         try {
             const [publicMeta, response] = await Promise.all([
                 fetchApinexPublicMetadata(key.proxy_index ?? null),
-                proxiedFetchSafeRedirect(`${APINEX_BASE_URL}/models`, {
+                proxiedFetchSafeRedirect(`${getApinexBaseUrl()}/models`, {
                     headers: {
                         Authorization: `Bearer ${key.secret}`,
                         Accept: 'application/json',
