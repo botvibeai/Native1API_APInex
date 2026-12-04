@@ -1,0 +1,6 @@
+{
+  "name": "Native1API",
+  "description": "Native1API.com — One API for every model. Multi-protocol AI API gateway with OpenAI, Anthropic, Responses, and Decisions compatibility, customer wallets, subscriptions, developer docs, and admin control plane.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
