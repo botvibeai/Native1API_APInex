@@ -164,90 +164,62 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
                     </span>
                   ) : null}
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={`lp-chevron ${modelOpen ? 'is-open' : ''}`}>
-                    <polyline points="6 9 12 15 18 9" />
+                    <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
               </button>
 
               {modelOpen && (
                 <div className="lp-model-dropdown">
-                  <div className="lp-model-dropdown-head">
-                    <span>Available Models</span>
-                    <span className="lp-model-count">{filteredOptions.length} models</span>
-                  </div>
                   <div className="lp-model-search-wrap">
                     <input
                       type="text"
-                      placeholder="Search model or provider…"
+                      className="lp-model-search-input"
+                      placeholder="Search models..."
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
-                      className="lp-model-search-input"
+                      autoFocus
                     />
                   </div>
                   <div className="lp-model-list">
-                    {filteredOptions.map((m) => {
-                      const isSelected = selected?.id === m.id
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className={`lp-model-item ${isSelected ? 'is-active' : ''}`}
-                          onClick={() => {
-                            setModelId(m.id)
-                            setModelOpen(false)
-                            setModelSearch('')
-                          }}
-                        >
-                          <div className="lp-model-item-lead">
-                            <span className="lp-model-icon">
-                              <ProviderIcon provider={m.provider} modelId={m.id} size={18} />
-                            </span>
-                            <div className="lp-model-item-text">
-                              <span className="lp-model-title">{m.name}</span>
-                              <code className="lp-model-code">{m.id}</code>
-                            </div>
-                          </div>
-                          <span className="lp-model-cost">
-                            ${(Number(m.inputDollarsPer1M ?? m.dollarsPer1M) || 0).toFixed(2)} / ${(Number(m.outputDollarsPer1M ?? m.dollarsPer1M) || Number(m.inputDollarsPer1M ?? m.dollarsPer1M) || 0).toFixed(2)}
-                          </span>
-                        </button>
-                      )
-                    })}
+                    {filteredOptions.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`lp-model-option ${m.id === modelId ? 'is-selected' : ''}`}
+                        onClick={() => {
+                          setModelId(m.id)
+                          setModelOpen(false)
+                          setModelSearch('')
+                        }}
+                      >
+                        <span className="lp-model-opt-lead">
+                          <ProviderIcon provider={m.provider} modelId={m.id} size={16} />
+                          <span>{m.name}</span>
+                        </span>
+                        <span className="lp-model-opt-price">${Number(m.dollarsPer1M || 0).toFixed(2)}/1M</span>
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="lp-deck-field has-volume">
-            <div className="lp-deck-vol-label">
-              <span>Volume</span>
-              <strong>{millions}M Tokens</strong>
+          <div className="lp-deck-field">
+            <div className="lp-deck-label-row">
+              <label className="lp-deck-label">Monthly Volume</label>
+              <span className="lp-deck-vol-val">{millions}M tokens</span>
             </div>
             <input
               type="range"
-              min={1}
-              max={100}
-              step={1}
+              min="1"
+              max="100"
+              step="1"
               value={millions}
               onChange={(e) => setMillions(Number(e.target.value))}
-              className="lp-deck-slider"
-              style={{
-                background: `linear-gradient(to right, #b388ff 0%, #818cf8 ${millions}%, rgba(255, 255, 255, 0.08) ${millions}%, rgba(255, 255, 255, 0.08) 100%)`,
-              }}
+              className="lp-slider"
             />
-            <div className="lp-deck-preset-pills">
-              {[5, 10, 25, 50, 100].map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={`lp-deck-pill ${millions === v ? 'is-active' : ''}`}
-                  onClick={() => setMillions(v)}
-                >
-                  {v}M
-                </button>
-              ))}
-            </div>
           </div>
         </div>
 
@@ -276,7 +248,7 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
               <span className="lp-duel-tag is-ours"><BrandName /> Gateway</span>
               {savingsMult ? (
                 <span className="lp-savings-badge">
-                  {savingsMult}× cheaper
+                  Up to {savingsMult}× cheaper
                 </span>
               ) : null}
             </div>
@@ -311,6 +283,7 @@ export function Landing() {
   const [loggedIn, setLoggedIn] = useState(false)
   const [models, setModels] = useState<PublicModel[]>([])
   const links = useSiteLinks()
+  const [openFaq, setOpenFaq] = useState<number | null>(null)
 
   useEffect(() => {
     captureReferralFromUrl()
@@ -353,7 +326,6 @@ export function Landing() {
             <Link to="/models">Models</Link>
             <Link to="/docs">Documentation</Link>
             <Link to="/status">Status</Link>
-
           </nav>
           <div className="lp-header-actions">
             <div className="lp-social" aria-label="Community">
@@ -420,7 +392,7 @@ export function Landing() {
           </h1>
 
           <p className="lp-hero-desc">
-            Access Claude, DeepSeek, GPT, and more models 10X cheaper than official rates. Connect through a single universal API key.
+            Access Claude, DeepSeek, GPT, and more models up to 15x cheaper than official list rates. Connect through a single universal API key.
           </p>
 
           <div className="lp-metric-pill">
@@ -449,6 +421,131 @@ export function Landing() {
           <GatewayControlDeck models={models} />
         </motion.div>
       </section>
+
+      {/* Vernacular AI & Voucher Tiers Section */}
+      <section style={{ maxWidth: 1200, margin: '80px auto', padding: '0 24px' }}>
+        <div style={{ textAlign: 'center', marginBottom: 48 }}>
+          <span className="lp-duel-tag" style={{ display: 'inline-block', marginBottom: 12 }}>Native Promo & Voucher Packs</span>
+          <h2 style={{ fontSize: '2.25rem', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.02em', marginBottom: 16 }}>
+            Up to 15× Cheaper Than Official LLM Pricing
+          </h2>
+          <p style={{ maxWidth: 700, margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6 }}>
+            Redeem sachet voucher codes instantly in your dashboard or top up securely via UPI and local digital wallets powered by APInexGate.
+          </p>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 24 }}>
+          <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Student / Sachet Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹99 / ~$1.06</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>1.5M blended wallet tokens plus daily free tier access, redeemable via native promo vouchers.</p>
+          </div>
+          <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Creator / Pro Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹199 / ~$2.14</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>3.5M blended wallet tokens with upgraded RPM rate limits and subscription pool allocation.</p>
+          </div>
+          <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Developer Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹499 / ~$5.37</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>9.0M blended wallet tokens optimized for coding assistants, Cursor, and OpenAI/Anthropic SDK workflows.</p>
+          </div>
+          <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Agency / API Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹999 / ~$10.74</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>18.5M blended wallet tokens with volume-discounted rates for regional SaaS builders and applications.</p>
+          </div>
+        </div>
+      </section>
+
+      {/* Interactive FAQ Section */}
+      <section style={{ maxWidth: 900, margin: '80px auto', padding: '0 24px' }}>
+        <div style={{ textAlign: 'center', marginBottom: 48 }}>
+          <h2 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 12 }}>Frequently Asked Questions</h2>
+          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about <BrandName /> routing and sachet vouchers.</p>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {[
+            {
+              q: 'How does Native1API provide lower pricing than official providers?',
+              a: 'We leverage optimized multi-model wholesale routing across output-heavy flagship models like Claude Opus and GPT-6, passing up to 15x savings directly to developers while managing flat retail rates.'
+            },
+            {
+              q: 'How do UPI and sachet voucher redemptions work?',
+              a: 'You can instantly redeem sachet voucher codes in your dashboard or top up securely via UPI, Indian cards, and local digital wallets. Wallet credits are applied immediately to your USD balance.'
+            },
+            {
+              q: 'Is Native1API fully compatible with OpenAI and Anthropic SDKs?',
+              a: 'Yes! Our gateway provides drop-in compatibility for /v1/chat/completions, /v1/messages, and /v1/responses. Simply replace your base URL and use your gateway-issued customer key.'
+            },
+            {
+              q: 'How do subscription pools and daily free allowances work?',
+              a: 'Free models draw from your local subscription pool or daily allowance, while paid models charge your spendable USD balance with custom key-level spend limits.'
+            }
+          ].map((item, idx) => (
+            <div key={idx} style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 12, overflow: 'hidden' }}>
+              <button
+                type="button"
+                onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                style={{ width: '100%', padding: '20px 24px', background: 'transparent', border: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)', fontWeight: 600, fontSize: '1.05rem' }}
+              >
+                <span>{item.q}</span>
+                <span style={{ fontSize: '1.25rem', transition: 'transform 0.2s', transform: openFaq === idx ? 'rotate(45deg)' : 'none' }}>+</span>
+              </button>
+              {openFaq === idx && (
+                <div style={{ padding: '0 24px 24px 24px', color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: '0.95rem' }}>
+                  {item.a}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Professional Footer */}
+      <footer style={{ borderTop: '1px solid var(--border, rgba(255,255,255,0.08))', marginTop: 100, padding: '60px 24px 40px 24px', background: 'var(--footer-bg, rgba(0,0,0,0.2))' }}>
+        <div style={{ maxWidth: 1200, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 40, marginBottom: 40 }}>
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
+              <img src="/brand/mark.png" alt="" width={24} height={24} />
+              <strong style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}><BrandName /></strong>
+            </div>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.6 }}>
+              The unified multi-protocol AI gateway platform. One API key for every model with optimized sachet voucher pricing and UPI checkout.
+            </p>
+          </div>
+          <div>
+            <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Platform</h4>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
+              <li><Link to="/models" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Model Catalog</Link></li>
+              <li><Link to="/pricing" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Pricing Calculator</Link></li>
+              <li><Link to="/docs" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Documentation</Link></li>
+              <li><Link to="/status" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>System Status</Link></li>
+            </ul>
+          </div>
+          <div>
+            <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Legal & Compliance</h4>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
+              <li><Link to="/terms" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Terms of Service</Link></li>
+              <li><Link to="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Privacy Policy</Link></li>
+              <li><span style={{ color: 'var(--text-secondary)', opacity: 0.8 }}>MoR: Dodo Payments (GST/VAT)</span></li>
+            </ul>
+          </div>
+          <div>
+            <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Support & Community</h4>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
+              {links.telegram ? <li><a href={links.telegram} target="_blank" rel="noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Telegram Community</a></li> : null}
+              {links.x ? <li><a href={links.x} target="_blank" rel="noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>X / Twitter</a></li> : null}
+              <li><a href="mailto:support@native1api.com" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>support@native1api.com</a></li>
+            </ul>
+          </div>
+        </div>
+        <div style={{ maxWidth: 1200, margin: '0 auto', paddingTop: 24, borderTop: '1px solid var(--border, rgba(255,255,255,0.05))', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+          <span>© 2026 <BrandName />. All rights reserved.</span>
+          <span>Powered by APInex multi-protocol gateway architecture.</span>
+        </div>
+      </footer>
     </div>
   )
 }

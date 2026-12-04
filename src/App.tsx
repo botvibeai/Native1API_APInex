@@ -13,6 +13,7 @@ import { Dashboard } from './pages/Dashboard'
 import { Landing } from './pages/Landing'
 import { PricingPage } from './pages/Pricing'
 import { StatusPage } from './pages/Status'
+import { TermsPage, PrivacyPage } from './pages/Legal'
 
 
 import { Models } from './pages/Models'
@@ -85,6 +86,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/pricing" element={<PricingPage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/login" element={<UserAuth variant="page" initialMode="login" />} />
           <Route path="/register" element={<UserAuth variant="page" initialMode="register" />} />
           <Route path="/ref" element={<ReferralLandingRedirect />} />
