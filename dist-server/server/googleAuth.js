@@ -13,7 +13,13 @@ function googleClientSecret() {
     return process.env.GOOGLE_CLIENT_SECRET?.trim() ?? '';
 }
 export function siteBaseUrl() {
-    return (process.env.SITE_URL ?? process.env.APP_URL ?? 'https://native1api.com').replace(/\/$/, '');
+    const site = process.env.SITE_URL?.trim();
+    if (site && site !== 'MY_APP_URL')
+        return site.replace(/\/+$/, '');
+    const app = process.env.APP_URL?.trim();
+    if (app && app !== 'MY_APP_URL')
+        return app.replace(/\/+$/, '');
+    return 'https://native1api.com';
 }
 export function googleRedirectUri() {
     const explicit = process.env.GOOGLE_REDIRECT_URI?.trim();

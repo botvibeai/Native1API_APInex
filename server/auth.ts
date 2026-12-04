@@ -16,7 +16,8 @@ function cookieDomain(): string | undefined {
   const explicit = process.env.COOKIE_DOMAIN?.trim()
   if (explicit) return explicit
   if (process.env.NODE_ENV !== 'production') return undefined
-  const site = process.env.SITE_URL?.trim() || process.env.SITE_URL?.trim()
+  const rawSite = process.env.SITE_URL?.trim() || process.env.APP_URL?.trim()
+  const site = rawSite && rawSite !== 'MY_APP_URL' ? rawSite : ''
   if (!site) return undefined
   try {
     const host = new URL(site).hostname.replace(/^www\./, '')

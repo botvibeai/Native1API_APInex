@@ -30,6 +30,32 @@ export function ensureAdminUser() {
     db.prepare('DELETE FROM admin_users').run();
     db.prepare('INSERT INTO admin_users (id, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)').run(id('admin'), adminEmail, passwordHash, 'owner', timestamp);
 }
+export function applyPriceMultiplierToCatalog(multiplier, previousMultiplier = 2.0) {
+    const models = db
+        .prepare("SELECT id, provider, input_price_micros, output_price_micros FROM model_catalog WHERE LOWER(provider) != 'free' AND id NOT LIKE 'free/%'")
+        .all();
+    const updateStmt = db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?');
+    const ratio = previousMultiplier > 0 ? multiplier / previousMultiplier : 1;
+    let updated = 0;
+    db.transaction(() => {
+        for (const m of models) {
+            const spec = APINEX_CATALOG_DEFAULTS[m.id];
+            if (spec) {
+                const inMicros = Math.round(spec.dollarsPer1M * multiplier * 1_000_000);
+                const outMicros = Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000);
+                updateStmt.run(inMicros, outMicros, m.id);
+                updated += 1;
+            }
+            else if (ratio > 0 && ratio !== 1) {
+                const inMicros = Math.max(0, Math.round((Number(m.input_price_micros) || 0) * ratio));
+                const outMicros = Math.max(0, Math.round((Number(m.output_price_micros) || 0) * ratio));
+                updateStmt.run(inMicros, outMicros, m.id);
+                updated += 1;
+            }
+        }
+    })();
+    return updated;
+}
 export function ensureUpstreamAndPricing() {
     const envUpstreamKey = (process.env.UPSTREAM_API_KEY ?? '').trim();
     if (envUpstreamKey) {
@@ -46,15 +72,35 @@ export function ensureUpstreamAndPricing() {
             console.log('[seed] Configured master UPSTREAM_API_KEY from environment into active provider pool');
         }
     }
-    const envBaseUrl = (process.env.UPSTREAM_BASE_URL ?? '').trim();
-    if (envBaseUrl && !getSetting('upstream_base_url')) {
-        setSetting('upstream_base_url', envBaseUrl);
-        console.log(`[seed] Saved UPSTREAM_BASE_URL=${envBaseUrl}`);
+    const envBaseUrl = (process.env.UPSTREAM_BASE_URL ?? '').trim().replace(/\/+$/, '');
+    if (envBaseUrl) {
+        const lastSyncedUrl = getSetting('upstream_base_url_env_synced');
+        const currentUrl = getSetting('upstream_base_url');
+        if (!currentUrl || lastSyncedUrl !== envBaseUrl) {
+            setSetting('upstream_base_url', envBaseUrl);
+            setSetting('upstream_base_url_env_synced', envBaseUrl);
+            console.log(`[seed] Saved UPSTREAM_BASE_URL=${envBaseUrl}`);
+        }
     }
     const envMultiplier = Number(process.env.PRICE_MULTIPLIER);
-    if (Number.isFinite(envMultiplier) && envMultiplier > 0 && !getSetting('price_multiplier')) {
-        setSetting('price_multiplier', String(envMultiplier));
-        console.log(`[seed] Saved PRICE_MULTIPLIER=${envMultiplier}`);
+    if (Number.isFinite(envMultiplier) && envMultiplier >= 1 && envMultiplier <= 50) {
+        const nextStr = String(envMultiplier);
+        const currentStr = getSetting('price_multiplier');
+        const lastSyncedStr = getSetting('price_multiplier_env_synced');
+        if (!currentStr) {
+            setSetting('price_multiplier', nextStr);
+            setSetting('price_multiplier_env_synced', nextStr);
+            console.log(`[seed] Saved PRICE_MULTIPLIER=${envMultiplier}`);
+        }
+        else if (lastSyncedStr !== nextStr) {
+            const prevNum = Number(currentStr) || 2.0;
+            setSetting('price_multiplier', nextStr);
+            setSetting('price_multiplier_env_synced', nextStr);
+            if (prevNum !== envMultiplier) {
+                const updated = applyPriceMultiplierToCatalog(envMultiplier, prevNum);
+                console.log(`[seed] Applied updated PRICE_MULTIPLIER=${envMultiplier}x (was ${prevNum}x) to ${updated} models`);
+            }
+        }
     }
 }
 export function ensureDefaultModels() {
