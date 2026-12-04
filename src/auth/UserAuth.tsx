@@ -4,6 +4,7 @@ import { captureReferralFromUrl, getStoredReferralCode } from './referral'
 import { userApi, type CustomerUser } from './userApi'
 
 import { BrandName } from '../components/BrandName'
+import { SiteFooter } from '../components/SiteFooter'
 import '../admin/AdminAuth.css'
 import './UserAuth.css'
 
@@ -110,8 +111,9 @@ export function UserAuth(props: UserAuthProps) {
       </aside>
 
       <section className="auth-panel">
-        <div className="auth-panel-inner">
-          <Link to="/" className="auth-mobile-brand">
+        <div className="auth-panel-body">
+          <div className="auth-panel-inner">
+            <Link to="/" className="auth-mobile-brand">
             <img src="/brand/mark.png" alt="" />
             <span><BrandName /></span>
           </Link>
@@ -150,7 +152,9 @@ export function UserAuth(props: UserAuthProps) {
               {registering ? 'Sign in' : 'Create an account'}
             </Link>
           </p>
+          </div>
         </div>
+        <SiteFooter variant="compact" />
       </section>
     </main>
   )

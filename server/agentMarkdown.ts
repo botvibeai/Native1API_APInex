@@ -275,9 +275,6 @@ export function renderRouteMarkdown(rawUrl: string): {
       `- [Live Status & Uptime](${siteUrl}/status)`,
       `- [LLMs Index](${siteUrl}/llms.txt)`,
       `- [Agent Discovery Manifest](${siteUrl}/.well-known/ard.json)`,
-      '',
-      '---',
-      `Owned and Operated by [BotVibe AI LLC](https://botvibe.ai) · [BotVibe AI Tech Shop](https://botvibe.shop) · [Latenode.ai](https://latenode.ai) · Contact: ${brand.contactEmail}`,
     ].join('\n')
   } else if (canonicalRoute === '/models') {
     const models = listActiveModels()
@@ -545,7 +542,13 @@ export function renderRouteMarkdown(rawUrl: string): {
     ].join('\n')
   }
 
-  const markdown = wrapFrontmatter(seo.title, seo.description, seo.canonicalUrl, body)
+  const footerBlock = [
+    '',
+    '---',
+    `© 2026 ${brand.name} · Owned and Operated by [BotVibe AI LLC](https://botvibe.ai) · [Terms](${siteUrl}/terms) · [Privacy](${siteUrl}/privacy) · [BotVibe AI Tech Shop](https://botvibe.shop) · [Latenode.shop](https://latenode.shop) · Contact: ${brand.contactEmail}`,
+  ].join('\n')
+
+  const markdown = wrapFrontmatter(seo.title, seo.description, seo.canonicalUrl, `${body}${footerBlock}`)
   const tokens = estimateMarkdownTokens(markdown)
   return {
     markdown,

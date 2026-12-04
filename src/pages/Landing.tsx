@@ -11,6 +11,7 @@ import { captureReferralFromUrl } from '../auth/referral'
 import { useSiteLinks } from '../lib/siteLinks'
 import { apiOrigin } from '../lib/brand'
 import { BrandName } from '../components/BrandName'
+import { SiteFooter } from '../components/SiteFooter'
 import './Landing.css'
 
 type PublicModel = {
@@ -521,69 +522,7 @@ export function Landing() {
       </section>
       </main>
 
-      {/* Professional Footer */}
-      <footer style={{ borderTop: '1px solid var(--border, rgba(255,255,255,0.08))', marginTop: 100, padding: '60px 24px 40px 24px', background: 'var(--footer-bg, rgba(0,0,0,0.2))' }}>
-        <div style={{ maxWidth: 1200, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 40, marginBottom: 40 }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 16 }}>
-              <img src="/brand/mark.png" alt="" width={24} height={24} />
-              <strong style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}><BrandName /></strong>
-            </div>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.6 }}>
-              The unified multi-protocol AI gateway and LLM gateway platform. One API key for over 50 AI models—built to replace fragmented LLM gateways with optimized sachet voucher pricing and UPI checkout.
-            </p>
-          </div>
-          <div>
-            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Platform</h3>
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
-              <li><Link to="/models" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Model Catalog</Link></li>
-              <li><Link to="/pricing" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Pricing Calculator</Link></li>
-              <li><Link to="/docs" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Documentation</Link></li>
-              <li><Link to="/status" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>System Status</Link></li>
-            </ul>
-          </div>
-          <div>
-            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Legal & Compliance</h3>
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
-              <li><Link to="/terms" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Terms of Service</Link></li>
-              <li><Link to="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Privacy Policy</Link></li>
-              <li><span style={{ color: 'var(--text-secondary)', opacity: 0.8 }}>MoR: Dodo Payments (GST/VAT)</span></li>
-            </ul>
-          </div>
-          <div>
-            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Ecosystem &amp; Support</h3>
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
-              <li><a href="https://botvibe.shop" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>BotVibe AI Tech Shop</a></li>
-              <li><a href="https://latenode.ai" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Latenode.ai</a></li>
-              {links.telegram ? <li><a href={links.telegram} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Telegram Community</a></li> : null}
-              {links.x ? <li><a href={links.x} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>X / Twitter</a></li> : null}
-              <li><a href="mailto:support@native1api.com" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>support@native1api.com</a></li>
-            </ul>
-          </div>
-        </div>
-        <div style={{ maxWidth: 1200, margin: '0 auto', paddingTop: 24, borderTop: '1px solid var(--border, rgba(255,255,255,0.05))', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-          <span>
-            © 2026 <BrandName />. All rights reserved. ·{' '}
-            <a
-              href="https://botvibe.ai"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: 'var(--text-primary)', textDecoration: 'underline', textUnderlineOffset: 3 }}
-            >
-              Owned and Operated by BotVibe AI LLC
-            </a>
-          </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <span>Powered by <BrandName /> multi-protocol LLM gateway architecture.</span>
-            <a href="https://botvibe.shop" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
-              BotVibe AI Tech Shop
-            </a>
-            <a href="https://latenode.ai" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
-              Latenode.ai
-            </a>
-          </span>
-        </div>
-      </footer>
+      <SiteFooter variant="full" className="site-footer-landing" />
     </div>
   )
 }

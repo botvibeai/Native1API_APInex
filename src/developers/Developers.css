@@ -3,6 +3,8 @@
 .ref-shell {
   min-height: 100vh;
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   color: var(--text);
   background:
     radial-gradient(900px 420px at 80% -10%, rgba(179, 136, 255, 0.08), transparent 55%),
@@ -174,6 +176,7 @@
 }
 
 .ref-main {
+  flex: 1 0 auto;
   min-width: 0;
   padding: 28px;
 }

@@ -12,6 +12,7 @@ import { lockPageScroll } from '../lib/scrollLock'
 import { useSiteLinks } from '../lib/siteLinks'
 import { useBrand } from '../lib/brand'
 import { BrandName } from './BrandName'
+import { SiteFooter } from './SiteFooter'
 
 
 import './Layout.css'
@@ -404,6 +405,7 @@ export function Layout() {
         <main className={`content ${location.pathname === '/playground' ? 'content-lock' : ''}`}>
           <Outlet />
         </main>
+        <SiteFooter variant="compact" slim={location.pathname === '/playground'} />
       </div>
 
       <Modal

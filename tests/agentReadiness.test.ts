@@ -77,7 +77,24 @@ test('public routes render valid Markdown with frontmatter and token estimates',
     assert.ok(markdown.startsWith('---\n'), `Expected YAML frontmatter on ${route}`)
     assert.ok(markdown.includes(`content_signal: "${CONTENT_SIGNAL_HEADER}"`))
     assert.ok(markdown.includes('# '), `Expected markdown H1 on ${route}`)
+    assert.ok(markdown.includes('[Latenode.shop](https://latenode.shop)'), `Expected Latenode.shop footer link on ${route}`)
+    assert.ok(!markdown.includes('latenode.ai'), `Unexpected latenode.ai link on ${route}`)
     assert.ok(tokens > 10, `Expected positive token estimate on ${route}`)
+  }
+
+  const siteFooterSrc = readFileSync(resolve(process.cwd(), 'src/components/SiteFooter.tsx'), 'utf-8')
+  assert.ok(siteFooterSrc.includes('https://latenode.shop'))
+  assert.ok(!siteFooterSrc.includes('latenode.ai'))
+
+  for (const shellFile of [
+    'src/pages/Landing.tsx',
+    'src/components/PublicChrome.tsx',
+    'src/developers/DevelopersLayout.tsx',
+    'src/auth/UserAuth.tsx',
+    'src/components/Layout.tsx',
+  ]) {
+    const content = readFileSync(resolve(process.cwd(), shellFile), 'utf-8')
+    assert.ok(content.includes('SiteFooter'), `Expected SiteFooter in ${shellFile}`)
   }
 
   assert.equal(isPublicMarkdownRoute('/admin'), false)

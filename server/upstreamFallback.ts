@@ -480,6 +480,10 @@ export function sanitizeErrorMessage(message: unknown): string {
   sanitized = sanitized.replace(/(?:\/(?:Users|home|var|etc|opt|srv|app|tmp|root|node_modules)[\w\-./]+)/g, '[redacted_path]')
   sanitized = sanitized.replace(/(?:[a-zA-Z]:\\[\w\-.\\]+)/g, '[redacted_path]')
 
+  // 4. Redact white-label upstream provider domains so customers never see backend provider URLs
+  sanitized = sanitized.replace(/https?:\/\/(?:[a-z0-9-]+\.)*apinex\.bond(?::\d+)?/gi, '[upstream]')
+  sanitized = sanitized.replace(/\b(?:[a-z0-9-]+\.)*apinex\.bond\b/gi, '[upstream]')
+
   return sanitized
 }
 

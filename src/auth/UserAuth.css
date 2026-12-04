@@ -83,6 +83,13 @@
 }
 
 .auth-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.auth-panel-body {
+  flex: 1 0 auto;
   display: grid;
   place-items: center;
   padding: 32px 24px;

@@ -14,8 +14,8 @@ const FALLBACK: PublicBrand = {
   name: 'Native1API',
   slug: 'native1api',
   siteUrl: 'https://native1api.com',
-  apiBaseUrl: 'https://api.native1api.com/v1',
-  apiOrigin: 'https://api.native1api.com',
+  apiBaseUrl: 'https://native1api.com/v1',
+  apiOrigin: 'https://native1api.com',
   contactEmail: 'support@native1api.com',
 }
 

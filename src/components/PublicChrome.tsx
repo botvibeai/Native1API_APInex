@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { BrandName } from '../components/BrandName'
+import { SiteFooter } from '../components/SiteFooter'
 import './PublicChrome.css'
 
 /** Minimal marketing chrome for public SEO pages (logged-out). */
@@ -32,20 +33,7 @@ export function PublicChrome({ children, newTab = false }: { children: ReactNode
         </nav>
       </header>
       <main className="pub-main">{children}</main>
-      <footer className="pub-footer">
-        {item('/', <BrandName />)}
-        {item('/docs', 'Documentation')}
-        {item('/models', 'Models')}
-        <a href="https://botvibe.ai" target="_blank" rel="noopener noreferrer">
-          Owned and Operated by BotVibe AI LLC
-        </a>
-        <a href="https://botvibe.shop" target="_blank" rel="noopener noreferrer">
-          BotVibe AI Tech Shop
-        </a>
-        <a href="https://latenode.ai" target="_blank" rel="noopener noreferrer">
-          Latenode.ai
-        </a>
-      </footer>
+      <SiteFooter variant="full" newTab={newTab} />
     </div>
   )
 }

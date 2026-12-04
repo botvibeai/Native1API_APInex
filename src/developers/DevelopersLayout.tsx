@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation } from 'react-router-dom'
 
 import { apiBase } from '../lib/brand'
 import { BrandName } from '../components/BrandName'
+import { SiteFooter } from '../components/SiteFooter'
 import './Developers.css'
 
 type NavItem = {
@@ -117,6 +118,7 @@ export function DevelopersLayout() {
       <main className="ref-main">
         <Outlet />
       </main>
+      <SiteFooter variant="full" />
     </div>
   )
 }
