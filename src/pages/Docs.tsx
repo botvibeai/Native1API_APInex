@@ -1075,7 +1075,7 @@ OPENAI_BASE_URL=${baseUrl}`
         </li>
       </ol>
       <p className="field-hint">
-        The important line is OPENAI_BASE_URL in .env — it redirects Hermes to {siteName()}; without it Hermes calls OpenAI and rejects your key. One key and one endpoint serve every model — to switch models change only the default field (e.g. free/glm-5.3-flash, free/claude-sonnet-4.6, gpt-5.6-terra). Hermes reads its config only at startup, so always fully quit and reopen it after any change.
+        The important line is OPENAI_BASE_URL in .env — it redirects Hermes to {siteName()}; without it Hermes calls OpenAI and rejects your key. One key and one endpoint serve over 50 AI models — to switch models change only the default field (e.g. free/glm-5.3-flash, free/claude-sonnet-4.6, gpt-5.6-terra). Hermes reads its config only at startup, so always fully quit and reopen it after any change.
       </p>
     </div>
   )

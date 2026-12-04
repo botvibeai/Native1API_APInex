@@ -151,7 +151,7 @@ export function PricingPage() {
           <div className="pricing-section-top">
             <div className="pricing-section-title-wrap">
               <h2>Pay-As-You-Go LLM Gateway Models</h2>
-              <p>One flat <BrandName /> AI gateway rate covers both input and output—simpler than other LLM gateways with zero split markup.</p>
+              <p>Over 50 AI models at one flat <BrandName /> AI gateway rate covering both input and output—simpler than other LLM gateways with zero split markup.</p>
             </div>
           </div>
 

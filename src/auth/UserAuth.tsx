@@ -101,7 +101,7 @@ export function UserAuth(props: UserAuthProps) {
         </Link>
         <div className="auth-rail-copy">
           <p className="auth-rail-kicker">One key</p>
-          <h2>Every model. One balance.</h2>
+          <h2>Over 50 AI models. One balance.</h2>
           <ul>
             <li>OpenAI-compatible base URL</li>
             <li>Prepaid wallet, no monthly plan</li>

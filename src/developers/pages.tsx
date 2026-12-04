@@ -22,7 +22,7 @@ export function DevOverviewPage() {
       <PageHeader
         eyebrow="API reference"
         title="Ship against one endpoint"
-        lead={`A single secret covers every chat model on ${siteName()}. These pages list the live HTTP surface: paths, fields, and the shapes you get back. IDE wiring lives in the dashboard setup flow.`}
+        lead={`A single key covers over 50 AI models on the ${siteName()} AI & LLM gateway. These pages list the live HTTP surface: paths, fields, and the shapes you get back. IDE wiring lives in the dashboard setup flow.`}
       />
 
       <Section title="Where requests go">

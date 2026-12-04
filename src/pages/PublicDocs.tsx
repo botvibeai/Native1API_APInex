@@ -61,7 +61,7 @@ export function PublicDocs() {
       <header className="pub-legal-head">
         <span className="pub-legal-kicker">LLM Gateway Setup</span>
         <h1>Connect to our AI gateway</h1>
-        <p>One origin, one key—compatible with clients migrating from other LLM gateways. After sign-in, the wizard writes the real key into your config.</p>
+        <p>One origin, one key for over 50 AI models—compatible with clients migrating from other LLM gateways. After sign-in, the wizard writes the real key into your config.</p>
       </header>
 
       <section className="pub-legal-block">

@@ -1,9 +1,9 @@
 # Native1API
 
-> Unified multi-protocol AI gateway and high-speed LLM gateway platform. One API key for every model—replacing fragmented LLM gateways with up to 15x lower costs, regional token routing, and drop-in OpenAI / Anthropic SDK compatibility.
+> Unified multi-protocol AI gateway and high-speed LLM gateway platform offering over 50 AI models through one API key—replacing fragmented LLM gateways with up to 15x lower costs, regional token routing, and drop-in OpenAI / Anthropic SDK compatibility.
 
 ## Core Endpoints
-- [Model Catalog](https://native1api.com/models): Directory of available models (Claude, DeepSeek, GPT, Gemini).
+- [Model Catalog](https://native1api.com/models): Directory of over 50 AI models (Claude, DeepSeek, GPT, Gemini, Grok, Kimi, GLM, and free-tier routes).
 - [API Documentation](https://native1api.com/docs): Setup guides for OpenAI SDK, Anthropic SDK, and curl.
 - [Pricing Calculator](https://native1api.com/pricing): Token pricing, volume estimation, and savings comparison.
 - [System Status](https://native1api.com/status): Gateway uptime, response latencies, and service health.

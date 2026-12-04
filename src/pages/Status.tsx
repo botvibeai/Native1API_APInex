@@ -113,7 +113,7 @@ export function StatusPage() {
             </div>
             <h1><BrandName /> System Status</h1>
             <p>
-              Real-time telemetry and 7-day uptime metrics across all upstream AI providers and models.
+              Real-time telemetry and 7-day uptime metrics across over 50 AI models and upstream providers.
             </p>
           </div>
 
@@ -125,7 +125,7 @@ export function StatusPage() {
             </div>
             <div className="status-metric-box">
               <span className="status-metric-label">Monitored Models</span>
-              <strong className="status-metric-value">{models.length || '50+'}</strong>
+              <strong className="status-metric-value">{models.length || 'Over 50'}</strong>
               <small className="status-metric-sub">Live health checks</small>
             </div>
             <div className="status-metric-box">

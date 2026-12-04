@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Native1API",
   "version": "1.0.0",
-  "description": "Unified AI gateway and multi-protocol LLM gateway compatible with OpenAI, Anthropic, and Gemini SDKs.",
+  "description": "Unified AI gateway and multi-protocol LLM gateway with over 50 AI models, compatible with OpenAI, Anthropic, and Gemini SDKs.",
   "homepage_url": "https://native1api.com",
   "api": {
     "type": "openapi",

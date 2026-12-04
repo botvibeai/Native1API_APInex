@@ -397,12 +397,12 @@ export function Landing() {
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
         >
           <h1 className="lp-hero-headline">
-            Every AI Model. <br />
+            Over 50 AI Models. <br />
             <span className="lp-hero-gradient-text">One Unified AI Gateway.</span>
           </h1>
 
           <p className="lp-hero-desc">
-            Outperforming traditional LLM gateways on speed and cost—one unified LLM gateway and AI gateway for Claude, DeepSeek, GPT, and Gemini up to 15× cheaper with a single API key.
+            Outperforming traditional LLM gateways on speed and cost—one unified LLM gateway and AI gateway for over 50 AI models including Claude, DeepSeek, GPT, and Gemini up to 15× cheaper.
           </p>
 
           <div className="lp-metric-pill">
@@ -440,7 +440,7 @@ export function Landing() {
             An LLM Gateway Up to 15× Cheaper Than Direct Pricing
           </h2>
           <p style={{ maxWidth: 700, margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6 }}>
-            Outperforming traditional LLM gateways on price and simplicity—redeem sachet voucher codes instantly or top up via UPI and local wallets on one unified AI gateway.
+            Outperforming traditional LLM gateways on price and simplicity—access over 50 AI models, redeem sachet voucher codes instantly, or top up via UPI and local wallets on one unified AI gateway.
           </p>
         </div>
 
@@ -472,14 +472,18 @@ export function Landing() {
       <section style={{ maxWidth: 900, margin: '80px auto', padding: '0 24px' }}>
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <h2 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 12 }}>Frequently Asked Questions</h2>
-          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about the <BrandName /> AI gateway, routing, and sachet vouchers.</p>
+          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about the <BrandName /> AI gateway, over 50 AI models, and sachet vouchers.</p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {[
             {
+              q: 'How many AI models are available on Native1API?',
+              a: 'Native1API gives you unified access to over 50 AI models across Claude, GPT, Gemini, DeepSeek, Grok, Kimi, GLM, and free-tier routes—all through one AI gateway and API key.'
+            },
+            {
               q: 'How does the Native1API LLM gateway deliver lower pricing than direct providers?',
-              a: 'Our AI gateway optimizes multi-model routing across flagship models like Claude Opus and GPT-6, passing up to 15x savings directly to developers with predictable flat rates.'
+              a: 'Our AI gateway optimizes multi-model routing across over 50 AI models including Claude Opus and GPT-6, passing up to 15x savings directly to developers with predictable flat rates.'
             },
             {
               q: 'How do UPI and sachet voucher redemptions work?',
@@ -526,7 +530,7 @@ export function Landing() {
               <strong style={{ fontSize: '1.1rem', color: 'var(--text-primary)' }}><BrandName /></strong>
             </div>
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', lineHeight: 1.6 }}>
-              The unified multi-protocol AI gateway and LLM gateway platform. One API key for every model—built to replace fragmented LLM gateways with optimized sachet voucher pricing and UPI checkout.
+              The unified multi-protocol AI gateway and LLM gateway platform. One API key for over 50 AI models—built to replace fragmented LLM gateways with optimized sachet voucher pricing and UPI checkout.
             </p>
           </div>
           <div>

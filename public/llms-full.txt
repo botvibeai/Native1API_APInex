@@ -1,6 +1,6 @@
 # Native1API — Full Specification & Documentation
 
-Native1API is a unified AI gateway and LLM gateway providing lower-cost multi-protocol routing across leading AI models than traditional LLM gateways, using a single API key and shared balance wallet.
+Native1API is a unified AI gateway and LLM gateway providing lower-cost multi-protocol routing across over 50 AI models than traditional LLM gateways, using a single API key and shared balance wallet.
 
 ## Authentication
 Pass your gateway key in the standard authorization header:
@@ -17,4 +17,4 @@ Pass your gateway key in the standard authorization header:
 
 3. Discovery:
 - Endpoint: `https://native1api.com/v1/models`
-- Returns OpenAI-compatible model lists with available active models.
+- Returns OpenAI-compatible model lists covering over 50 active AI models.
