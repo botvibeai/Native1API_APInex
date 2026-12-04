@@ -1,4 +1,4 @@
-import { db, id, nowIso } from './db.js'
+import { db, id, nowIso, getSetting, setSetting } from './db.js'
 import { hashPassword, verifyPassword } from './auth.js'
 import { APINEX_CATALOG_DEFAULTS } from './providerKeys.js'
 
@@ -40,10 +40,41 @@ export function ensureAdminUser() {
   ).run(id('admin'), adminEmail, passwordHash, 'owner', timestamp)
 }
 
+export function ensureUpstreamAndPricing() {
+  const envUpstreamKey = (process.env.UPSTREAM_API_KEY ?? '').trim()
+  if (envUpstreamKey) {
+    const existing = db
+      .prepare('SELECT id, secret, status FROM provider_keys WHERE provider = ?')
+      .all('apinex') as Array<{ id: string; secret: string; status: string }>
+
+    const match = existing.find((k) => k.secret === envUpstreamKey)
+    if (!match) {
+      db.prepare(`
+        INSERT INTO provider_keys (id, provider, email, secret, status, created_at, updated_at, priority)
+        VALUES (?, ?, ?, ?, 'healthy', ?, ?, 1)
+      `).run(id('pkey'), 'apinex', 'master@upstream', envUpstreamKey, nowIso(), nowIso())
+      console.log('[seed] Configured master UPSTREAM_API_KEY from environment into active provider pool')
+    }
+  }
+
+  const envBaseUrl = (process.env.UPSTREAM_BASE_URL ?? '').trim()
+  if (envBaseUrl && !getSetting('upstream_base_url')) {
+    setSetting('upstream_base_url', envBaseUrl)
+    console.log(`[seed] Saved UPSTREAM_BASE_URL=${envBaseUrl}`)
+  }
+
+  const envMultiplier = Number(process.env.PRICE_MULTIPLIER)
+  if (Number.isFinite(envMultiplier) && envMultiplier > 0 && !getSetting('price_multiplier')) {
+    setSetting('price_multiplier', String(envMultiplier))
+    console.log(`[seed] Saved PRICE_MULTIPLIER=${envMultiplier}`)
+  }
+}
+
 export function ensureDefaultModels() {
   const count = (db.prepare('SELECT COUNT(*) as n FROM model_catalog').get() as { n: number })?.n ?? 0
   if (count > 0) return
 
+  const multiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '2.0')) || 2.0
   const insert = db.prepare(`
     INSERT INTO model_catalog
       (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at, upstream_id, upstream_provider, token_weight, sort_order)
@@ -54,16 +85,18 @@ export function ensureDefaultModels() {
   const now = nowIso()
   db.transaction(() => {
     for (const [modelId, spec] of Object.entries(APINEX_CATALOG_DEFAULTS)) {
-      const inMicros = Math.round(spec.dollarsPer1M * 1_000_000)
-      const outMicros = Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * 1_000_000)
+      const isFree = spec.provider === 'Free'
+      const inMicros = isFree ? 0 : Math.round(spec.dollarsPer1M * multiplier * 1_000_000)
+      const outMicros = isFree ? 0 : Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000)
       insert.run(modelId, spec.provider, spec.name, spec.contextWindow, inMicros, outMicros, now, modelId, spec.tokenWeight, order)
       order += 10
     }
   })()
-  console.log(`[seed] Populated ${Object.keys(APINEX_CATALOG_DEFAULTS).length} default models into catalog`)
+  console.log(`[seed] Populated ${Object.keys(APINEX_CATALOG_DEFAULTS).length} default models into catalog with multiplier ${multiplier}x`)
 }
 
 ensureAdminUser()
+ensureUpstreamAndPricing()
 ensureDefaultModels()
 
 if (process.argv[1]?.includes('seed')) {

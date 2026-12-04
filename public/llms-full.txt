@@ -1,0 +1,20 @@
+# Native1API — Full Specification & Documentation
+
+Native1API provides unified routing across leading AI models using a single API key and shared balance wallet.
+
+## Authentication
+Pass your gateway key in the standard authorization header:
+`Authorization: Bearer n1-live-...`
+
+## Protocols Supported
+1. OpenAI Compatibility:
+- Endpoint: `https://native1api.com/v1/chat/completions`
+- Use the standard `openai` Python or Node.js SDK by setting `base_url="https://native1api.com/v1"`
+
+2. Anthropic Compatibility:
+- Endpoint: `https://native1api.com/v1/messages`
+- Use the `anthropic` SDK with `base_url="https://native1api.com"` and your Native1API key.
+
+3. Discovery:
+- Endpoint: `https://native1api.com/v1/models`
+- Returns OpenAI-compatible model lists with available active models.

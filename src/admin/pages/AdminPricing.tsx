@@ -9,19 +9,82 @@ import './AdminPages.css'
 
 export function AdminPricing() {
   const [models, setModels] = useState<AdminModel[]>([])
+  const [multiplier, setMultiplier] = useState('2.0')
+  const [savingMult, setSavingMult] = useState(false)
+
   const refresh = () => {
     adminApi.models().then((data) => setModels(data.models)).catch(() => undefined)
+    adminApi.getMultiplier().then((d) => setMultiplier(String(d.multiplier))).catch(() => undefined)
   }
   useEffect(refresh, [])
   const { run, busy } = useAdminMutation(refresh)
 
+  const handleApplyMultiplier = async (applyToAll: boolean) => {
+    const num = Number(multiplier)
+    if (!Number.isFinite(num) || num < 1 || num > 50) return
+    setSavingMult(true)
+    await run(
+      () => adminApi.updateMultiplier({ multiplier: num, applyToAll }),
+      applyToAll ? `Applied ${num}x multiplier to all paid models` : 'Saved secret multiplier',
+    )
+    setSavingMult(false)
+  }
+
   return (
     <div className="admin-page">
       <AdminPageHeader
-        title="Pricing"
+        title="Pricing & Margins"
         description={`${models.length} models · paid models have separate input and output $ / 1M · free models are FREE at x1`}
         actions={<span className="admin-chip admin-chip-green">$ / 1M</span>}
       />
+
+      <div className="admin-card" style={{ marginBottom: 24, padding: '24px', background: 'var(--card-bg, rgba(255,255,255,0.03))' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 20 }}>
+          <div style={{ maxWidth: 650 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 600, margin: 0 }}>Secret Retail Markup Multiplier</h3>
+              <span className="admin-chip admin-chip-green" style={{ textTransform: 'uppercase', fontSize: '0.75rem' }}>Confidential</span>
+            </div>
+            <p style={{ margin: 0, color: 'var(--text-secondary, #94a3b8)', fontSize: '0.9rem', lineHeight: 1.5 }}>
+              Wholesale upstream prices are multiplied by this ratio to establish customer retail prices (e.g. <code>2.0×</code> = 2x wholesale cost).
+              End users never see your cost basis or markup percentage. You can also configure <code>PRICE_MULTIPLIER</code> in <code>.env</code>.
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <label htmlFor="multiplier-input" style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-secondary)' }}>Markup:</label>
+              <input
+                id="multiplier-input"
+                className="input"
+                type="number"
+                min="1.0"
+                max="50.0"
+                step="0.05"
+                style={{ width: 90, textAlign: 'center', fontWeight: 700 }}
+                value={multiplier}
+                onChange={(e) => setMultiplier(e.target.value)}
+              />
+              <span style={{ fontWeight: 600 }}>×</span>
+            </div>
+            <button
+              className="btn btn-secondary btn-sm"
+              type="button"
+              disabled={busy || savingMult}
+              onClick={() => handleApplyMultiplier(false)}
+            >
+              Save Default
+            </button>
+            <button
+              className="btn btn-primary btn-sm"
+              type="button"
+              disabled={busy || savingMult}
+              onClick={() => handleApplyMultiplier(true)}
+            >
+              Apply to All Paid Models
+            </button>
+          </div>
+        </div>
+      </div>
 
       {models.length === 0 ? (
         <div className="admin-card">

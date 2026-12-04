@@ -1,11 +1,11 @@
-import { db, id, nowIso } from './db.js';
+import { db, id, nowIso, getSetting } from './db.js';
 import { isUpstreamProvider, UPSTREAM_PROVIDER_LABELS, } from '../shared/providers.js';
 import { isFreeWeight } from '../shared/billing.js';
 import { proxiedFetch } from './providerProxy.js';
 import { assertSafeUpstreamUrl } from './upstreamFallback.js';
 import { displayNameFromId, isValidModelId, isValidModelName, sanitizeModelName, } from '../shared/modelValidation.js';
 export { displayNameFromId, isValidModelId, isValidModelName, sanitizeModelName, };
-export const APINEX_BASE_URL = 'https://api.apinex.bond/v1';
+export const APINEX_BASE_URL = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1');
 export const APINEX_PUBLIC_MODELS_URL = 'https://apinex.bond/api/public/models';
 export const MODEL_CATEGORIES = [
     'Free',

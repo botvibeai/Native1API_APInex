@@ -2660,6 +2660,44 @@ export async function registerRoutes(app: FastifyInstance) {
     }
   })
 
+  app.get('/api/admin/pricing/multiplier', async (request, reply) => {
+    if (!requireAuth(request, reply)) return
+    const { getSetting } = await import('./db.js')
+    const multiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '2.0')) || 2.0
+    const upstreamBaseUrl = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL || 'https://api.apinex.bond/v1')
+    return { multiplier, upstreamBaseUrl }
+  })
+
+  app.post<{ Body: { multiplier?: number; applyToAll?: boolean } }>('/api/admin/pricing/multiplier', async (request, reply) => {
+    const actor = requireAuth(request, reply)
+    if (!actor) return
+    const multiplier = Number(request.body.multiplier)
+    if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 50) {
+      return reply.code(400).send({ error: 'Multiplier must be between 1.0 and 50.0' })
+    }
+    const { setSetting } = await import('./db.js')
+    setSetting('price_multiplier', String(multiplier))
+
+    let updatedCount = 0
+    if (request.body.applyToAll) {
+      const { APINEX_CATALOG_DEFAULTS } = await import('./providerKeys.js')
+      const models = db.prepare("SELECT id, provider FROM model_catalog WHERE provider != 'Free'").all() as Array<{ id: string; provider: string }>
+      for (const m of models) {
+        const spec = APINEX_CATALOG_DEFAULTS[m.id]
+        if (spec) {
+          const inMicros = Math.round(spec.dollarsPer1M * multiplier * 1_000_000)
+          const outMicros = Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000)
+          db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id)
+          updatedCount++
+        }
+      }
+    }
+    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      id('audit'), actor.email, 'pricing.multiplier_updated', 'global', JSON.stringify({ multiplier, applyToAll: request.body.applyToAll, updatedCount }), nowIso(),
+    )
+    return { ok: true, multiplier, updatedCount }
+  })
+
   app.get('/api/admin/balances', async (request, reply) => {
     if (!requireAuth(request, reply)) return
     return {

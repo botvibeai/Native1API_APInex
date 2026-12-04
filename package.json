@@ -8,7 +8,7 @@
     "dev:server": "tsx server/index.ts",
     "seed": "tsx server/seed.ts",
     "build": "tsc -b && tsc -p tsconfig.server.build.json && vite build",
-    "start": "NODE_ENV=production node dist-server/index.js",
+    "start": "node dist-server/index.js",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server",
     "lint": "oxlint",

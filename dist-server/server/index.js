@@ -271,21 +271,89 @@ await app.register(cors, {
 });
 await app.register(cookie);
 registerSecurityHeaders(app);
+app.get('/health', async () => ({ ok: true, status: 'healthy', ts: new Date().toISOString() }));
+app.get('/healthz', async () => ({ ok: true, status: 'healthy', ts: new Date().toISOString() }));
+const { resolve } = await import('node:path');
+const { existsSync, readFileSync } = await import('node:fs');
+const distDir = resolve(process.cwd(), 'dist');
+const hasDist = existsSync(distDir);
+const isProd = process.env.NODE_ENV === 'production' || hasDist;
+if (hasDist && !process.env.NODE_ENV) {
+    process.env.NODE_ENV = 'production';
+}
+// In dev mode (no dist/), register direct routes for sitemap and robots.txt.
+// In prod mode, @fastify/static serves them directly from dist/ (copied from public/ during vite build).
+if (!hasDist) {
+    app.get('/sitemap.xml', async (_req, reply) => {
+        const p = resolve(process.cwd(), 'public/sitemap.xml');
+        if (existsSync(p)) {
+            reply.type('application/xml');
+            return reply.send(readFileSync(p, 'utf-8'));
+        }
+        return reply.code(404).send('Not Found');
+    });
+    app.get('/robots.txt', async (_req, reply) => {
+        const p = resolve(process.cwd(), 'public/robots.txt');
+        if (existsSync(p)) {
+            reply.type('text/plain');
+            return reply.send(readFileSync(p, 'utf-8'));
+        }
+        return reply.code(404).send('Not Found');
+    });
+}
+app.get('/.well-known/ard.json', async (_req, reply) => {
+    const p = resolve(process.cwd(), 'public/.well-known/ard.json');
+    if (existsSync(p)) {
+        reply.type('application/json');
+        return reply.send(readFileSync(p, 'utf-8'));
+    }
+    return reply.code(404).send('Not Found');
+});
+app.get('/.well-known/ai-plugin.json', async (_req, reply) => {
+    const p = resolve(process.cwd(), 'public/.well-known/ard.json');
+    if (existsSync(p)) {
+        reply.type('application/json');
+        return reply.send(readFileSync(p, 'utf-8'));
+    }
+    return reply.code(404).send('Not Found');
+});
 await registerRoutes(app);
-const isProd = process.env.NODE_ENV === 'production';
 if (isProd) {
     const { default: fastifyStatic } = await import('@fastify/static');
-    const { resolve } = await import('node:path');
-    const { existsSync } = await import('node:fs');
-    const distDir = resolve(process.cwd(), 'dist');
-    if (existsSync(distDir)) {
+    if (hasDist) {
         await app.register(fastifyStatic, {
             root: distDir,
             prefix: '/',
             wildcard: false,
+            dotfiles: 'allow',
+            setHeaders: (res, pathName) => {
+                if (pathName.includes('/assets/')) {
+                    res.header('Cache-Control', 'public, max-age=31536000, immutable');
+                }
+                else if (pathName.endsWith('.html')) {
+                    res.header('Cache-Control', 'public, max-age=0, must-revalidate');
+                }
+                else {
+                    res.header('Cache-Control', 'public, max-age=86400');
+                }
+            },
         });
-        app.setNotFoundHandler((request, reply) => {
+        app.setNotFoundHandler(async (request, reply) => {
             const url = request.url || '';
+            if (url === '/sitemap.xml' || url.startsWith('/sitemap.xml?')) {
+                const p = resolve(process.cwd(), 'public/sitemap.xml');
+                if (existsSync(p)) {
+                    reply.type('application/xml');
+                    return reply.send(readFileSync(p, 'utf-8'));
+                }
+            }
+            if (url === '/robots.txt' || url.startsWith('/robots.txt?')) {
+                const p = resolve(process.cwd(), 'public/robots.txt');
+                if (existsSync(p)) {
+                    reply.type('text/plain');
+                    return reply.send(readFileSync(p, 'utf-8'));
+                }
+            }
             if (url === '/v1' || url.startsWith('/v1/') || url.startsWith('/v1?')) {
                 return reply.code(404).send({
                     error: {
@@ -345,8 +413,8 @@ else {
         });
     });
 }
-const port = Number(process.env.PORT ?? 3000);
-const host = process.env.HOST ?? '0.0.0.0';
+const port = Number(process.env.PORT) || 3000;
+const host = process.env.HOST || '0.0.0.0';
 await app.listen({ port, host });
 console.log(`Native1API server listening on http://${host}:${port}`);
 startReservationExpiryJob();

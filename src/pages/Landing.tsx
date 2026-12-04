@@ -142,12 +142,16 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
         {/* Controls: Custom Model Picker & Volume Slider */}
         <div className="lp-deck-controls">
           <div className="lp-deck-field has-model-picker" ref={modelPickRef}>
-            <label className="lp-deck-label">Target Model</label>
+            <label id="model-picker-label" className="lp-deck-label">Target Model</label>
             <div className="lp-model-picker-wrap">
               <button
                 type="button"
                 className="lp-model-btn"
                 onClick={() => setModelOpen((o) => !o)}
+                aria-expanded={modelOpen}
+                aria-haspopup="listbox"
+                aria-labelledby="model-picker-label"
+                aria-label={selected ? `Target model: ${selected.name}` : 'Select target model'}
               >
                 {selected ? (
                   <span className="lp-model-btn-lead">
@@ -163,19 +167,21 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
                       ${selectedInput.toFixed(2)} / ${selectedOutput.toFixed(2)}
                     </span>
                   ) : null}
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={`lp-chevron ${modelOpen ? 'is-open' : ''}`}>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className={`lp-chevron ${modelOpen ? 'is-open' : ''}`} aria-hidden="true">
                     <path d="M6 9l6 6 6-6" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </div>
               </button>
 
               {modelOpen && (
-                <div className="lp-model-dropdown">
+                <div className="lp-model-dropdown" role="listbox" aria-label="Available models">
                   <div className="lp-model-search-wrap">
                     <input
+                      id="model-search-input"
                       type="text"
                       className="lp-model-search-input"
                       placeholder="Search models..."
+                      aria-label="Search available AI models"
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
                       autoFocus
@@ -186,6 +192,8 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
                       <button
                         key={m.id}
                         type="button"
+                        role="option"
+                        aria-selected={m.id === modelId}
                         className={`lp-model-option ${m.id === modelId ? 'is-selected' : ''}`}
                         onClick={() => {
                           setModelId(m.id)
@@ -208,15 +216,20 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
 
           <div className="lp-deck-field">
             <div className="lp-deck-label-row">
-              <label className="lp-deck-label">Monthly Volume</label>
+              <label htmlFor="volume-slider" className="lp-deck-label">Monthly Volume</label>
               <span className="lp-deck-vol-val">{millions}M tokens</span>
             </div>
             <input
+              id="volume-slider"
               type="range"
               min="1"
               max="100"
               step="1"
               value={millions}
+              aria-label="Monthly token volume in millions"
+              aria-valuemin={1}
+              aria-valuemax={100}
+              aria-valuenow={millions}
               onChange={(e) => setMillions(Number(e.target.value))}
               className="lp-slider"
             />
@@ -309,7 +322,7 @@ export function Landing() {
   return (
     <div className="lp">
       {/* Cybernetic Atmosphere */}
-      <div className="lp-atmosphere" aria-hidden>
+      <div className="lp-atmosphere" aria-hidden="true">
         <div className="lp-orb lp-orb-a" />
         <div className="lp-orb lp-orb-b" />
         <div className="lp-grid" />
@@ -322,13 +335,13 @@ export function Landing() {
             <img src="/brand/mark.png" alt="" />
             <span><BrandName /></span>
           </Link>
-          <nav className="lp-nav">
+          <nav className="lp-nav" aria-label="Main Navigation">
             <Link to="/models">Models</Link>
             <Link to="/docs">Documentation</Link>
             <Link to="/status">Status</Link>
           </nav>
           <div className="lp-header-actions">
-            <div className="lp-social" aria-label="Community">
+            <nav className="lp-social" aria-label="Community links">
               {links.telegram ? (
               <a
                 className="lp-social-btn lp-social-tg"
@@ -338,7 +351,7 @@ export function Landing() {
                 aria-label="Telegram"
                 title="Telegram"
               >
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden>
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
                   <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212-.07-.062-.174-.041-.249-.024-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
                 </svg>
               </a>
@@ -352,12 +365,12 @@ export function Landing() {
                 aria-label="Follow on X"
                 title="X"
               >
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true">
                   <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117L17.083 19.77z" />
                 </svg>
               </a>
               ) : null}
-            </div>
+            </nav>
             {loggedIn ? (
               <Link className="btn btn-primary" to="/overview">
                 Open dashboard
@@ -376,9 +389,11 @@ export function Landing() {
         </div>
       </header>
 
-      {/* Hero Single-Screen Main Section */}
-      <section className="lp-hero">
-        <div className="lp-hero-glow" aria-hidden />
+      {/* Main Landmark */}
+      <main id="main-content" className="lp-main">
+        {/* Hero Single-Screen Main Section */}
+        <section className="lp-hero">
+          <div className="lp-hero-glow" aria-hidden="true" />
 
         <motion.div
           className="lp-hero-copy"
@@ -488,13 +503,16 @@ export function Landing() {
               <button
                 type="button"
                 onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                aria-expanded={openFaq === idx}
+                aria-controls={`faq-answer-${idx}`}
+                id={`faq-question-${idx}`}
                 style={{ width: '100%', padding: '20px 24px', background: 'transparent', border: 'none', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', textAlign: 'left', color: 'var(--text-primary)', fontWeight: 600, fontSize: '1.05rem' }}
               >
                 <span>{item.q}</span>
-                <span style={{ fontSize: '1.25rem', transition: 'transform 0.2s', transform: openFaq === idx ? 'rotate(45deg)' : 'none' }}>+</span>
+                <span aria-hidden="true" style={{ fontSize: '1.25rem', transition: 'transform 0.2s', transform: openFaq === idx ? 'rotate(45deg)' : 'none' }}>+</span>
               </button>
               {openFaq === idx && (
-                <div style={{ padding: '0 24px 24px 24px', color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: '0.95rem' }}>
+                <div id={`faq-answer-${idx}`} role="region" aria-labelledby={`faq-question-${idx}`} style={{ padding: '0 24px 24px 24px', color: 'var(--text-secondary)', lineHeight: 1.6, fontSize: '0.95rem' }}>
                   {item.a}
                 </div>
               )}
@@ -502,6 +520,7 @@ export function Landing() {
           ))}
         </div>
       </section>
+      </main>
 
       {/* Professional Footer */}
       <footer style={{ borderTop: '1px solid var(--border, rgba(255,255,255,0.08))', marginTop: 100, padding: '60px 24px 40px 24px', background: 'var(--footer-bg, rgba(0,0,0,0.2))' }}>
@@ -516,7 +535,7 @@ export function Landing() {
             </p>
           </div>
           <div>
-            <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Platform</h4>
+            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Platform</h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
               <li><Link to="/models" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Model Catalog</Link></li>
               <li><Link to="/pricing" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Pricing Calculator</Link></li>
@@ -525,7 +544,7 @@ export function Landing() {
             </ul>
           </div>
           <div>
-            <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Legal & Compliance</h4>
+            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Legal & Compliance</h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
               <li><Link to="/terms" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Terms of Service</Link></li>
               <li><Link to="/privacy" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Privacy Policy</Link></li>
@@ -533,7 +552,7 @@ export function Landing() {
             </ul>
           </div>
           <div>
-            <h4 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Support & Community</h4>
+            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Support & Community</h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
               {links.telegram ? <li><a href={links.telegram} target="_blank" rel="noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Telegram Community</a></li> : null}
               {links.x ? <li><a href={links.x} target="_blank" rel="noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>X / Twitter</a></li> : null}

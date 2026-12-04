@@ -174,6 +174,13 @@ export const adminApi = {
         body: JSON.stringify(body),
       },
     ),
+  getMultiplier: () =>
+    request<{ multiplier: number; upstreamBaseUrl: string }>('/api/admin/pricing/multiplier'),
+  updateMultiplier: (body: { multiplier: number; applyToAll?: boolean }) =>
+    request<{ ok: boolean; multiplier: number; updatedCount?: number }>('/api/admin/pricing/multiplier', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   balances: () =>
     request<{
       transactions: BalanceTransaction[]

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "Native1API",
+  "version": "1.0.0",
+  "description": "Multi-protocol AI API gateway compatible with OpenAI, Anthropic, and Gemini SDKs.",
+  "homepage_url": "https://native1api.com",
+  "api": {
+    "type": "openapi",
+    "url": "https://native1api.com/v1/models"
+  },
+  "capabilities": {
+    "chat": true,
+    "completions": true,
+    "streaming": true
+  },
+  "auth": {
+    "type": "bearer",
+    "instructions": "Get API key from https://native1api.com/keys and pass Authorization: Bearer <key>"
+  }
+}

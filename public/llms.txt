@@ -1,0 +1,15 @@
+# Native1API
+
+> Unified multi-protocol AI gateway platform. One API key for every model, with up to 15x lower costs, regional token routing, and drop-in OpenAI / Anthropic SDK compatibility.
+
+## Core Endpoints
+- [Model Catalog](https://native1api.com/models): Directory of available models (Claude, DeepSeek, GPT, Gemini).
+- [API Documentation](https://native1api.com/docs): Setup guides for OpenAI SDK, Anthropic SDK, and curl.
+- [Pricing Calculator](https://native1api.com/pricing): Token pricing, volume estimation, and savings comparison.
+- [System Status](https://native1api.com/status): Gateway uptime, response latencies, and service health.
+
+## Gateway Protocols
+- OpenAI Chat: `POST /v1/chat/completions` (OpenAI format, streaming supported)
+- Anthropic Messages: `POST /v1/messages` (Anthropic format with anthropic-version header)
+- Decisions & Responses: `POST /v1/responses`
+- Model Discovery: `GET /v1/models`

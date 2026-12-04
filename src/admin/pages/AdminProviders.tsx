@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Modal } from '../../components/Modal'
 import { adminApi } from '../api'
 import type { ProviderKey, ProviderKeysPayload } from '../types'
@@ -104,16 +105,33 @@ export function AdminProviders() {
   return (
     <div className="admin-page">
       <AdminPageHeader
-        title="APInex Provider"
+        title="APInex Upstream Provider"
+        description="Configure your master upstream API key (sk-apx-...) and upstream gateway endpoint."
         actions={
-          keys.length === 0 ? (
-            <button className="btn btn-primary" type="button" onClick={() => setCreateOpen(true)}>
-              <IconPlus size={15} />
-              Add APInex key
-            </button>
-          ) : undefined
+          <button className="btn btn-primary" type="button" onClick={() => setCreateOpen(true)}>
+            <IconPlus size={15} />
+            {keys.length === 0 ? 'Add APInex Key' : 'Add / Rotate Key'}
+          </button>
         }
       />
+
+      <div className="admin-card" style={{ marginBottom: 20, padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+        <div>
+          <h3 style={{ fontSize: '1.05rem', fontWeight: 600, margin: '0 0 6px 0' }}>Master Upstream Credentials</h3>
+          <p style={{ margin: 0, color: 'var(--text-secondary, #94a3b8)', fontSize: '0.875rem' }}>
+            Set <code>UPSTREAM_API_KEY</code> and <code>UPSTREAM_BASE_URL</code> in your <code>.env</code> file or add keys below.
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 10 }}>
+          <button className="btn btn-secondary btn-sm" type="button" onClick={() => setCreateOpen(true)}>
+            <IconPlus size={14} />
+            Add Key
+          </button>
+          <Link to="/admin/pricing" className="btn btn-primary btn-sm">
+            Configure Secret Multiplier →
+          </Link>
+        </div>
+      </div>
 
       <div className="admin-card admin-table-wrap">
         {filtered.length === 0 ? (

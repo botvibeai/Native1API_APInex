@@ -1,4 +1,4 @@
-import { db, id, nowIso } from './db.js'
+import { db, id, nowIso, getSetting } from './db.js'
 import {
   isUpstreamProvider,
   UPSTREAM_PROVIDER_LABELS,
@@ -21,7 +21,7 @@ export {
   sanitizeModelName,
 }
 
-export const APINEX_BASE_URL = 'https://api.apinex.bond/v1'
+export const APINEX_BASE_URL = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1')
 export const APINEX_PUBLIC_MODELS_URL = 'https://apinex.bond/api/public/models'
 
 export const MODEL_CATEGORIES = [
