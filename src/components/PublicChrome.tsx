@@ -36,7 +36,15 @@ export function PublicChrome({ children, newTab = false }: { children: ReactNode
         {item('/', <BrandName />)}
         {item('/docs', 'Documentation')}
         {item('/models', 'Models')}
-
+        <a href="https://botvibe.ai" target="_blank" rel="noopener noreferrer">
+          Owned and Operated by BotVibe AI LLC
+        </a>
+        <a href="https://botvibe.shop" target="_blank" rel="noopener noreferrer">
+          BotVibe AI Tech Shop
+        </a>
+        <a href="https://latenode.ai" target="_blank" rel="noopener noreferrer">
+          Latenode.ai
+        </a>
       </footer>
     </div>
   )

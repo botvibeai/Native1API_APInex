@@ -402,7 +402,7 @@ export function Landing() {
           </h1>
 
           <p className="lp-hero-desc">
-            A fast, unified LLM gateway for Claude, DeepSeek, GPT, and Gemini—up to 15× cheaper than official list rates with one universal API key.
+            Outperforming traditional LLM gateways on speed and cost—one unified LLM gateway and AI gateway for Claude, DeepSeek, GPT, and Gemini up to 15× cheaper with a single API key.
           </p>
 
           <div className="lp-metric-pill">
@@ -547,17 +547,37 @@ export function Landing() {
             </ul>
           </div>
           <div>
-            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Support & Community</h3>
+            <h3 style={{ color: 'var(--text-primary)', fontSize: '0.95rem', fontWeight: 600, marginBottom: 16 }}>Ecosystem &amp; Support</h3>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.9rem' }}>
-              {links.telegram ? <li><a href={links.telegram} target="_blank" rel="noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Telegram Community</a></li> : null}
-              {links.x ? <li><a href={links.x} target="_blank" rel="noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>X / Twitter</a></li> : null}
+              <li><a href="https://botvibe.shop" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>BotVibe AI Tech Shop</a></li>
+              <li><a href="https://latenode.ai" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Latenode.ai</a></li>
+              {links.telegram ? <li><a href={links.telegram} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>Telegram Community</a></li> : null}
+              {links.x ? <li><a href={links.x} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>X / Twitter</a></li> : null}
               <li><a href="mailto:support@native1api.com" style={{ color: 'var(--text-secondary)', textDecoration: 'none' }}>support@native1api.com</a></li>
             </ul>
           </div>
         </div>
         <div style={{ maxWidth: 1200, margin: '0 auto', paddingTop: 24, borderTop: '1px solid var(--border, rgba(255,255,255,0.05))', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-          <span>© 2026 <BrandName />. All rights reserved.</span>
-          <span>Powered by <BrandName /> multi-protocol LLM gateway architecture.</span>
+          <span>
+            © 2026 <BrandName />. All rights reserved. ·{' '}
+            <a
+              href="https://botvibe.ai"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: 'var(--text-primary)', textDecoration: 'underline', textUnderlineOffset: 3 }}
+            >
+              Owned and Operated by BotVibe AI LLC
+            </a>
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span>Powered by <BrandName /> multi-protocol LLM gateway architecture.</span>
+            <a href="https://botvibe.shop" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+              BotVibe AI Tech Shop
+            </a>
+            <a href="https://latenode.ai" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+              Latenode.ai
+            </a>
+          </span>
         </div>
       </footer>
     </div>
