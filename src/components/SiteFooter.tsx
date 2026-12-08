@@ -88,7 +88,7 @@ export function SiteFooter({
             </strong>
           </div>
           <p className="site-footer-desc">
-            The unified multi-protocol AI gateway and LLM gateway platform. One API key for over 50 AI models—built to replace fragmented LLM gateways with optimized sachet voucher pricing and UPI checkout.
+            The unified multi-protocol AI gateway and LLM gateway platform. One API key for over 50 AI models—built to replace fragmented LLM gateways with transparent USD pricing and PayPal wallet top-ups.
           </p>
         </div>
 
@@ -108,7 +108,7 @@ export function SiteFooter({
             <li>{internalLink('/terms', 'Terms of Service')}</li>
             <li>{internalLink('/privacy', 'Privacy Policy')}</li>
             <li>
-              <span className="site-footer-muted">MoR: Dodo Payments (GST/VAT)</span>
+              <span className="site-footer-muted">USD Billing · PayPal Checkout</span>
             </li>
           </ul>
         </div>

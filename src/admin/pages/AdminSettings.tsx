@@ -122,7 +122,7 @@ export function AdminSettings() {
             <span className="eyebrow">Referral</span>
             <h2>Invite rewards</h2>
             <p>
-              USD balance is granted once when a referred user completes their first crypto top-up at or
+              USD balance is granted once when a referred user completes their first USD top-up at or
               above the minimum purchase. Signup itself does not credit rewards.
             </p>
           </div>

@@ -28,14 +28,14 @@ type PublicModel = {
 const LANDING_PROVIDERS = PROVIDER_ORDER.filter((name) => name !== 'Free')
 
 const FALLBACK_PAID_MODELS: PublicModel[] = [
-  { id: 'claude-opus-5.5', provider: 'Claude', name: 'Claude Opus', contextWindow: '200K', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'claude-3-7-sonnet', provider: 'Claude', name: 'Claude 3.7 Sonnet', contextWindow: '200K', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'gpt-6-sol', provider: 'GPT', name: 'GPT-6 Sol', contextWindow: '128K', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'gpt-6-astra', provider: 'GPT', name: 'GPT-6 Astra', contextWindow: '128K', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'deepseek-v4-pro', provider: 'DeepSeek', name: 'DeepSeek V4 Pro', contextWindow: '64K', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'kimi-k3', provider: 'Kimi', name: 'Kimi K3', contextWindow: '200K', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'gemini-3.1-pro', provider: 'Gemini', name: 'Gemini 3.1 Pro', contextWindow: '1M', weight: 1, dollarsPer1M: 0.25 },
-  { id: 'grok-4.7', provider: 'Grok', name: 'Grok 4.7', contextWindow: '128K', weight: 1, dollarsPer1M: 0.25 },
+  { id: 'claude-opus-5.5', provider: 'Claude', name: 'Claude Opus 5.5', contextWindow: '200K', weight: 1, dollarsPer1M: 2.5 },
+  { id: 'claude-sonnet-5.5', provider: 'Claude', name: 'Claude Sonnet 5.5', contextWindow: '1M', weight: 1, dollarsPer1M: 2.0 },
+  { id: 'gpt-6.1-sol', provider: 'GPT', name: 'GPT-6.1 Sol', contextWindow: '128K', weight: 1, dollarsPer1M: 1.5 },
+  { id: 'gpt-6-astra', provider: 'GPT', name: 'GPT-6 Astra', contextWindow: '128K', weight: 1, dollarsPer1M: 2.5 },
+  { id: 'deepseek-v4-pro', provider: 'DeepSeek', name: 'DeepSeek V4 Pro', contextWindow: '64K', weight: 1, dollarsPer1M: 0.35 },
+  { id: 'kimi-k3', provider: 'Kimi', name: 'Kimi K3', contextWindow: '200K', weight: 1, dollarsPer1M: 1.5 },
+  { id: 'gemini-3.1-pro', provider: 'Gemini', name: 'Gemini 3.1 Pro', contextWindow: '1M', weight: 1, dollarsPer1M: 0.75 },
+  { id: 'grok-4.7', provider: 'Grok', name: 'Grok 4.7', contextWindow: '128K', weight: 1, dollarsPer1M: 1.5 },
 ]
 
 function formatSpend(usd: number) {
@@ -433,38 +433,38 @@ export function Landing() {
         </motion.div>
       </section>
 
-      {/* Vernacular AI & Voucher Tiers Section */}
+      {/* Prepaid USD Wallet Tiers Section */}
       <section style={{ maxWidth: 1200, margin: '80px auto', padding: '0 24px' }}>
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
-          <span className="lp-duel-tag" style={{ display: 'inline-block', marginBottom: 12 }}>AI Gateway Promo &amp; Voucher Packs</span>
+          <span className="lp-duel-tag" style={{ display: 'inline-block', marginBottom: 12 }}>Prepaid USD Wallet &amp; Credit Packs</span>
           <h2 style={{ fontSize: '2.25rem', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.02em', marginBottom: 16 }}>
             An LLM Gateway Up to 15× Cheaper Than Direct Pricing
           </h2>
           <p style={{ maxWidth: 700, margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6 }}>
-            Outperforming traditional LLM gateways on price and simplicity—access over 50 AI models, redeem sachet voucher codes instantly, or top up via UPI and local wallets on one unified AI gateway.
+            Outperforming traditional LLM gateways on price and simplicity—access over 50 AI models, fund your USD wallet with PayPal, or redeem prepaid USD voucher codes on one unified AI gateway.
           </p>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 24 }}>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Student / Sachet Pack</h3>
-            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹99 / ~$1.06</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>1.5M blended wallet tokens plus daily free tier access in our AI gateway, redeemable via native promo vouchers.</p>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Starter Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>$5 USD</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>$5.00 prepaid USD wallet credit plus daily free-tier access across our AI gateway, with instant PayPal funding or voucher redemption.</p>
           </div>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Creator / Pro Pack</h3>
-            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹199 / ~$2.14</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>3.5M blended wallet tokens with higher LLM gateway RPM limits and subscription pool allocation.</p>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Creator Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>$10 USD</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>$10.00 prepaid USD wallet credit built for active builders, prompt workflows, and pay-as-you-go access to over 50 AI models.</p>
           </div>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
             <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Developer Pack</h3>
-            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹499 / ~$5.37</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>9.0M blended wallet tokens built for coding assistants, Cursor, and drop-in LLM gateway SDK workflows.</p>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>$20 USD</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>$20.00 prepaid USD wallet credit tuned for coding assistants, Cursor, Cline, Claude Code, and production SDK workflows.</p>
           </div>
           <div style={{ background: 'var(--card-bg, rgba(255,255,255,0.03))', border: '1px solid var(--border, rgba(255,255,255,0.08))', borderRadius: 16, padding: 28 }}>
-            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Agency / API Pack</h3>
-            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>₹999 / ~$10.74</p>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>18.5M blended wallet tokens with volume rates designed for SaaS builders migrating from costly LLM gateways.</p>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 600, marginBottom: 8, color: 'var(--text-primary)' }}>Agency Pack</h3>
+            <p style={{ fontSize: '1.5rem', fontWeight: 700, color: 'var(--accent, #f59e0b)', marginBottom: 12 }}>$50 USD</p>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.5 }}>$50.00 prepaid USD wallet credit with shared per-key caps designed for teams and SaaS products migrating from costly LLM gateways.</p>
           </div>
         </div>
       </section>
@@ -473,7 +473,7 @@ export function Landing() {
       <section style={{ maxWidth: 900, margin: '80px auto', padding: '0 24px' }}>
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <h2 style={{ fontSize: '2rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: 12 }}>Frequently Asked Questions</h2>
-          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about the <BrandName /> AI gateway, over 50 AI models, and sachet vouchers.</p>
+          <p style={{ color: 'var(--text-secondary)' }}>Everything you need to know about the <BrandName /> AI gateway, over 50 AI models, and USD wallet billing.</p>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -484,11 +484,11 @@ export function Landing() {
             },
             {
               q: 'How does the Native1API LLM gateway deliver lower pricing than direct providers?',
-              a: 'Our AI gateway optimizes multi-model routing across over 50 AI models including Claude Opus and GPT-6, passing up to 15x savings directly to developers with predictable flat rates.'
+              a: 'Our AI gateway optimizes multi-model routing across over 50 AI models including Claude Opus and GPT-6, passing significant cost savings directly to developers with transparent flat USD rates.'
             },
             {
-              q: 'How do UPI and sachet voucher redemptions work?',
-              a: 'You can instantly redeem sachet voucher codes in your dashboard or top up securely via UPI, Indian cards, and local digital wallets. Wallet credits apply immediately to your AI gateway USD balance.'
+              q: 'How do PayPal wallet top-ups and prepaid USD vouchers work?',
+              a: 'You can add funds to your USD balance securely with PayPal or redeem prepaid USD voucher codes inside your dashboard. Credits apply immediately to your AI gateway wallet.'
             },
             {
               q: 'Can I migrate from other LLM gateways using OpenAI or Anthropic SDKs?',

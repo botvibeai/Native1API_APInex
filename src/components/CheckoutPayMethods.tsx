@@ -34,10 +34,10 @@ export function CheckoutPayMethods({
           type="button"
           className={method === 'crypto' ? 'is-active' : ''}
           disabled={true}
-          title="Crypto payments are currently disabled"
-          style={{ opacity: 0.5, cursor: 'not-allowed' }}
+          title="PayPal USD checkout is currently in sandbox setup"
+          style={{ opacity: 0.65, cursor: 'not-allowed' }}
         >
-          Crypto
+          PayPal (USD)
         </button>
         <button
           type="button"
@@ -45,14 +45,13 @@ export function CheckoutPayMethods({
           disabled={disabled}
           onClick={() => onChange('balance')}
         >
-          Balance
+          USD Balance
         </button>
       </div>
       {method === 'balance' ? (
         enough ? (
           <p className="checkout-balance-hint">
-            Pay {formatUsdExact(amountUsd)} from your {formatUsdExact(walletUsd)} balance. Instant — no crypto
-            transaction.
+            Pay {formatUsdExact(amountUsd)} from your {formatUsdExact(walletUsd)} USD balance. Instant checkout.
           </p>
         ) : (
           <p className="checkout-balance-hint">
@@ -64,7 +63,7 @@ export function CheckoutPayMethods({
           </p>
         )
       ) : showCryptoHint ? (
-        <p className="checkout-balance-hint">Pay with crypto. Unlocks automatically after confirmation.</p>
+        <p className="checkout-balance-hint">Pay in USD via PayPal. Unlocks automatically after confirmation.</p>
       ) : null}
     </>
   )

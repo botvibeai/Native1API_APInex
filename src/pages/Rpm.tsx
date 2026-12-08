@@ -8,17 +8,15 @@ import { type RpmCatalogPlan } from '../../shared/rpm'
 import './Rpm.css'
 
 // Configuration for RPM upgrades
-const RPM_TIERS: Record<number, { planId: string; cardPrice: string; cryptoPrice: string; days: number }> = {
+const RPM_TIERS: Record<number, { planId: string; paypalPrice: string; days: number }> = {
   30: {
     planId: 'plan_hWkTlsb0JkKnQ',
-    cardPrice: '10.80',
-    cryptoPrice: '10.00',
+    paypalPrice: '10.00',
     days: 30,
   },
   60: {
     planId: 'plan_S0kHbhDSzYQhx',
-    cardPrice: '21.20',
-    cryptoPrice: '20.00',
+    paypalPrice: '20.00',
     days: 30,
   },
 }
@@ -32,9 +30,9 @@ function formatUntil(iso: string | null | undefined) {
   if (!iso) return null
   const ms = Date.parse(iso)
   if (!Number.isFinite(ms)) return null
-  return new Date(ms).toLocaleDateString('en-GB', {
-    day: 'numeric',
+  return new Date(ms).toLocaleDateString('en-US', {
     month: 'short',
+    day: 'numeric',
     year: 'numeric',
     timeZone: 'UTC',
   })
@@ -101,7 +99,7 @@ export function Rpm() {
           setWatchId(null)
           return
         }
-        setBanner('Waiting for crypto confirmation…')
+        setBanner('Waiting for PayPal confirmation…')
       } catch {
         // keep polling
       } finally {
@@ -136,8 +134,7 @@ export function Rpm() {
 
   const selectedTier = checkoutPlan ? (RPM_TIERS[checkoutPlan.rpm] ?? {
     planId: checkoutPlan.rpm >= 60 ? RPM_TIERS[60].planId : RPM_TIERS[30].planId,
-    cardPrice: (checkoutPlan.priceCents * 1.08 / 100).toFixed(2),
-    cryptoPrice: (checkoutPlan.priceCents / 100).toFixed(2),
+    paypalPrice: (checkoutPlan.priceCents / 100).toFixed(2),
     days: 30,
   }) : null
 
@@ -147,7 +144,7 @@ export function Rpm() {
         <div className="studio-hero-title-group">
           <h1>RPM</h1>
           <p>
-            Requests per minute for this account. One plan covers every API key. Pay cleanly with Card, Apple Pay, or Crypto.
+            Requests per minute for this account. One plan covers every API key. Billed in USD via PayPal.
           </p>
         </div>
         {data ? (
@@ -256,8 +253,8 @@ export function Rpm() {
                 type="button"
                 className="rpm-method-btn"
                 disabled
-                title="Card payments are currently disabled"
-                style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                title="PayPal USD checkout is currently in sandbox setup"
+                style={{ opacity: 0.65, cursor: 'not-allowed' }}
               >
                 <div className="rpm-method-top">
                   <span className="rpm-method-title">
@@ -265,33 +262,11 @@ export function Rpm() {
                       <rect x="2" y="5" width="20" height="14" rx="2" />
                       <line x1="2" y1="10" x2="22" y2="10" />
                     </svg>
-                    Card / Pay (Disabled)
+                    PayPal (USD) · Coming Soon
                   </span>
-                  <span className="rpm-method-price">${selectedTier.cardPrice}</span>
+                  <span className="rpm-method-price">${selectedTier.paypalPrice} USD</span>
                 </div>
-                <span className="rpm-method-note">Payments disabled — configure your card gateway</span>
-              </button>
-
-              <button
-                type="button"
-                className="rpm-method-btn"
-                disabled
-                title="Crypto payments are currently disabled"
-                style={{ opacity: 0.5, cursor: 'not-allowed' }}
-              >
-                <div className="rpm-method-top">
-                  <span className="rpm-method-title">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="9.5" />
-                      <path d="M8.5 8h4.5a2 2 0 0 1 0 4H8.5m0 0H14a2 2 0 0 1 0 4H8.5" />
-                      <path d="M8.5 6.5v11" />
-                      <path d="M11 5v2m0 10v2m3-14v2m0 10v2" />
-                    </svg>
-                    Crypto (Disabled)
-                  </span>
-                  <span className="rpm-method-price">${selectedTier.cryptoPrice}</span>
-                </div>
-                <span className="rpm-method-note">Crypto gateway disabled</span>
+                <span className="rpm-method-note">PayPal USD checkout is currently in sandbox setup</span>
               </button>
             </div>
 
@@ -302,7 +277,7 @@ export function Rpm() {
                 type="button"
                 disabled
               >
-                Payments disabled (configure provider)
+                PayPal Checkout (Coming Soon)
               </button>
             </div>
           </div>

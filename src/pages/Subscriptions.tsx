@@ -153,21 +153,15 @@ export function Subscriptions() {
           <strong>{plan ? money(plan.priceUsd) : '—'}</strong>
         </div>
         <div className="method-grid">
-          <button type="button" className="method-card" disabled title="Crypto payments are currently disabled">
+          <button type="button" className="method-card" disabled title="PayPal USD checkout is currently in sandbox setup">
             <div className="method-info">
-              <span className="rpm-method-title">Crypto (Disabled)</span>
-              <small>Payments disabled — configure your crypto gateway</small>
-            </div>
-          </button>
-          <button type="button" className="method-card" disabled title="Card payments are currently disabled">
-            <div className="method-info">
-              <span className="rpm-method-title">Card (Disabled)</span>
-              <small>Payments disabled — configure your card gateway</small>
+              <span className="rpm-method-title">PayPal (USD) · Coming Soon</span>
+              <small>PayPal USD checkout is in sandbox setup — free daily allowance remains active</small>
             </div>
           </button>
         </div>
         <button className="btn btn-primary btn-lg pay-btn" type="button" disabled>
-          Payments disabled
+          PayPal Checkout (Coming Soon)
         </button>
       </section>
     </div>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 
@@ -101,3 +101,31 @@ test('public routes render valid Markdown with frontmatter and token estimates',
   assert.equal(isPublicMarkdownRoute('/api/public/models'), false)
   assert.equal(isPublicMarkdownRoute('/v1/models'), false)
 })
+
+test('storefront, SEO feeds, and public assets use English, USD ($5-$50), and PayPal without legacy Indic/INR/UPI copy', () => {
+  const forbidden = /\b(indic|hindi|vernacular|rupee|inr|upi|sachet|dodo|gst)\b|₹|regional token|2\.65x|merchant of record/i
+  for (const relPath of [
+    'index.html',
+    'public/llms.txt',
+    'src/pages/Landing.tsx',
+    'src/pages/Legal.tsx',
+    'src/components/SiteFooter.tsx',
+    'shared/seoRoutes.ts',
+    'server/agentMarkdown.ts',
+  ]) {
+    const content = readFileSync(resolve(process.cwd(), relPath), 'utf-8')
+    assert.equal(forbidden.test(content), false, `Found forbidden legacy localization copy in ${relPath}`)
+  }
+
+  const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf-8')
+  assert.ok(indexHtml.includes('"lowPrice": "5.00"'))
+  assert.ok(indexHtml.includes('"highPrice": "50.00"'))
+  assert.ok(indexHtml.includes('PayPal'))
+
+  assert.equal(
+    existsSync(resolve(process.cwd(), 'public/assets/aistudio/Indic_AI_Reseller_Launch_Plan_add23fef.pdf')),
+    false,
+    'Legacy Indic launch plan PDF must remain deleted',
+  )
+})
+

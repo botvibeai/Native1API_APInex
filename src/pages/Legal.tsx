@@ -18,11 +18,11 @@ export function TermsPage() {
           </p>
           <h3>2. API Usage & Reseller Terms</h3>
           <p>
-            <BrandName /> provides a unified multi-protocol LLM gateway. Users are responsible for maintaining the security of their API keys. Reselling or distributing gateway access must comply with upstream model terms and regional Merchant of Record (MoR) regulations (such as Dodo Payments tax remittance).
+            <BrandName /> provides a unified multi-protocol LLM gateway. Users are responsible for maintaining the security of their API keys. Reselling or distributing gateway access must comply with upstream model terms and applicable US and international commercial regulations.
           </p>
-          <h3>3. Pricing & Sachet Vouchers</h3>
+          <h3>3. Pricing &amp; Prepaid USD Credits</h3>
           <p>
-            Prepaid sachet voucher packs (e.g., ₹99 to ₹999) are non-refundable once redeemed into wallet balances or subscription pools. Rates are optimized with our 2.65x blended markup strategy across supported models.
+            Prepaid USD wallet top-ups and voucher credits (such as $5 to $50 USD packs) are non-refundable once redeemed into wallet balances or subscription pools. All platform pricing, account balances, and per-token model rates are denominated exclusively in US dollars (USD).
           </p>
           <h3>4. Limitation of Liability</h3>
           <p>
@@ -52,9 +52,9 @@ export function PrivacyPage() {
           <p>
             Prompts and completions processed through our gateway are securely forwarded to upstream model providers to fulfill requests. We do not store or train models on private user prompts.
           </p>
-          <h3>3. Merchant of Record & Payments</h3>
+          <h3>3. Billing &amp; PayPal Payments</h3>
           <p>
-            Payment processing and tax compliance (such as GST and regional sales tax) are managed securely by our Merchant of Record partner, Dodo Payments.
+            Wallet top-ups and recurring plan payments are processed in US dollars (USD) via PayPal and authorized payment processors. Only minimal transaction metadata required for USD ledger accounting is retained.
           </p>
           <h3>4. Contact Us</h3>
           <p>

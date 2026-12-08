@@ -234,7 +234,7 @@ export function renderRouteMarkdown(rawUrl: string): {
       '## Key Capabilities',
       '',
       `- **Unified Multi-Protocol Endpoints**: Drop-in compatibility for OpenAI Chat (\`${apiBase}/chat/completions\`), OpenAI Responses (\`${apiBase}/responses\`), Anthropic Messages (\`${apiBase}/messages\`), Decisions (\`${apiBase}/decisions\`), and Model Discovery (\`${apiBase}/models\`).`,
-      '- **Transparent Prepaid Wallet & Sachet Plans**: Pay-as-you-go token pricing with zero idle monthly fees, plus timed sachet plans and a free daily allowance for `free/*` models.',
+      '- **Transparent Prepaid USD Wallet & Plans**: Pay-as-you-go USD token pricing with zero idle monthly fees, plus timed free-model token pools and a free daily allowance for `free/*` models.',
       '- **IDE & Agent Ready**: Native compatibility with Cursor, Claude Code, Cline, Codex, OpenCode, and standard OpenAI / Anthropic SDKs.',
       '',
       '## Quickstart Example',
@@ -270,7 +270,7 @@ export function renderRouteMarkdown(rawUrl: string): {
       '## Public Navigation & Agent Discovery',
       '',
       `- [Model Catalog (${models.length || 'Over 50'} live models)](${siteUrl}/models)`,
-      `- [Pricing & Sachet Plans](${siteUrl}/pricing)`,
+      `- [Pricing & USD Plans](${siteUrl}/pricing)`,
       `- [Developer Reference Docs](${siteUrl}/docs)`,
       `- [Live Status & Uptime](${siteUrl}/status)`,
       `- [LLMs Index](${siteUrl}/llms.txt)`,
@@ -300,7 +300,7 @@ export function renderRouteMarkdown(rawUrl: string): {
     const models = listActiveModels()
     const rpmPlans = publicRpmPlans()
     body = [
-      `# ${brand.name} Pricing & Sachet Plans`,
+      `# ${brand.name} Pricing & USD Plans`,
       '',
       `Pay-as-you-go LLM gateway pricing across over 50 AI models (${models.length} active models), plus timed subscription pools for \`free/*\` routes.`,
       '',
@@ -412,7 +412,7 @@ export function renderRouteMarkdown(rawUrl: string): {
     body = [
       `# Subscription & Free Quota API — \`GET ${apiOrigin}/v1/subscription\``,
       '',
-      'Inspects active sachet token pools or daily free-tier allowances applied to zero-price (`free/*`) model requests.',
+      'Inspects active subscription token pools or daily free-tier allowances applied to zero-price (`free/*`) model requests.',
       '',
       '```bash',
       `curl ${apiOrigin}/v1/subscription -H "Authorization: Bearer sk-your_key_here"`,
@@ -517,7 +517,7 @@ export function renderRouteMarkdown(rawUrl: string): {
       `Owned and operated by BotVibe AI LLC ([botvibe.ai](https://botvibe.ai)).`,
       '',
       `- Unified multi-protocol AI gateway access requires protecting issued \`sk-\` API keys.`,
-      '- Prepaid sachet voucher packs and wallet top-ups are processed via Merchant of Record billing.',
+      '- Prepaid USD wallet credits and voucher packs are billed in US dollars via PayPal.',
       `- Support inquiries: ${brand.contactEmail}`,
     ].join('\n')
   } else if (canonicalRoute === '/privacy') {

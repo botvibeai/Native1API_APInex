@@ -2006,7 +2006,7 @@ export async function registerRoutes(app) {
         if (!requireAuth(request, reply))
             return;
         const { getSetting } = await import('./db.js');
-        const multiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '2.0')) || 2.0;
+        const multiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0')) || 5.0;
         const upstreamBaseUrl = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL || 'https://api.apinex.bond/v1');
         return { multiplier, upstreamBaseUrl };
     });
@@ -2018,17 +2018,28 @@ export async function registerRoutes(app) {
         if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 50) {
             return reply.code(400).send({ error: 'Multiplier must be between 1.0 and 50.0' });
         }
-        const { setSetting } = await import('./db.js');
+        const { getSetting, setSetting } = await import('./db.js');
+        const prevMultiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0')) || 5.0;
         setSetting('price_multiplier', String(multiplier));
+        setSetting('price_multiplier_env_synced', String(multiplier));
         let updatedCount = 0;
         if (request.body.applyToAll) {
             const { APINEX_CATALOG_DEFAULTS } = await import('./providerKeys.js');
-            const models = db.prepare("SELECT id, provider FROM model_catalog WHERE provider != 'Free'").all();
+            const models = db
+                .prepare("SELECT id, provider, input_price_micros, output_price_micros FROM model_catalog WHERE LOWER(provider) != 'free' AND id NOT LIKE 'free/%'")
+                .all();
+            const ratio = prevMultiplier > 0 ? multiplier / prevMultiplier : 1;
             for (const m of models) {
                 const spec = APINEX_CATALOG_DEFAULTS[m.id];
                 if (spec) {
                     const inMicros = Math.round(spec.dollarsPer1M * multiplier * 1_000_000);
                     const outMicros = Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000);
+                    db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id);
+                    updatedCount++;
+                }
+                else if (ratio > 0 && ratio !== 1) {
+                    const inMicros = Math.max(0, Math.round((Number(m.input_price_micros) || 0) * ratio));
+                    const outMicros = Math.max(0, Math.round((Number(m.output_price_micros) || 0) * ratio));
                     db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id);
                     updatedCount++;
                 }

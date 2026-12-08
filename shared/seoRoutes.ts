@@ -41,8 +41,8 @@ export function resolveRouteSeo(
     },
     '/pricing': {
       canonicalPath: '/pricing',
-      title: `${brand} Pricing — Sachet Plans & Over 50 AI Models`,
-      description: `Pay-as-you-go LLM gateway pricing starting at ₹99. Save across over 50 AI models with sachet packs, UPI checkout, and zero idle subscriptions.`,
+      title: `${brand} Pricing — USD Plans & Over 50 AI Models`,
+      description: `Pay-as-you-go LLM gateway pricing starting at $5 USD. Save across over 50 AI models with PayPal top-ups and zero idle subscriptions.`,
     },
     '/models': {
       canonicalPath: '/models',
@@ -66,8 +66,8 @@ export function resolveRouteSeo(
     },
     '/docs/subscription': {
       canonicalPath: '/docs/subscription',
-      title: `${brand} Docs: Sachet Subscription Pools & Reset API`,
-      description: `Inspect active daily and monthly sachet token pools, reset schedules, and plan status through the ${brand} LLM gateway subscription API.`,
+      title: `${brand} Docs: Subscription Token Pools & Reset API`,
+      description: `Inspect active daily and monthly free-model token pools, reset schedules, and plan status through the ${brand} LLM gateway API.`,
     },
     '/docs/rpm': {
       canonicalPath: '/docs/rpm',
@@ -117,7 +117,7 @@ export function resolveRouteSeo(
     '/terms': {
       canonicalPath: '/terms',
       title: `${brand} Terms of Service — AI Gateway Usage & Plans`,
-      description: `Read the ${brand} Terms of Service covering unified AI gateway API key usage, sachet voucher packs, Merchant of Record billing, and platform terms.`,
+      description: `Read the ${brand} Terms of Service covering unified AI gateway API key usage, prepaid USD credits, PayPal billing, and platform terms.`,
     },
     '/privacy': {
       canonicalPath: '/privacy',
@@ -132,12 +132,12 @@ export function resolveRouteSeo(
     '/register': {
       canonicalPath: '/register',
       title: `Create a ${brand} Account — Access Over 50 AI Models`,
-      description: `Create a ${brand} developer account in seconds to get an API key, redeem sachet packs, and access over 50 AI models via one unified LLM gateway.`,
+      description: `Create a ${brand} developer account in seconds to get an API key, fund your USD wallet, and access over 50 AI models via one unified gateway.`,
     },
     '/overview': {
       canonicalPath: '/overview',
       title: `${brand} Console — Workspace Overview & Token Usage`,
-      description: `View your ${brand} workspace balance, active sachet plan pools, recent request latency, and API key status across over 50 AI models.`,
+      description: `View your ${brand} USD workspace balance, active subscription pools, recent request latency, and API key status across over 50 AI models.`,
     },
     '/keys': {
       canonicalPath: '/keys',
@@ -156,13 +156,13 @@ export function resolveRouteSeo(
     },
     '/subscriptions': {
       canonicalPath: '/subscriptions',
-      title: `${brand} Console — Sachet Plans & Quota Pools`,
-      description: `Activate or renew sachet voucher packs and track daily and monthly quota reset timers inside your ${brand} AI gateway workspace.`,
+      title: `${brand} Console — Subscription Plans & Quota Pools`,
+      description: `Activate or renew prepaid USD subscription plans and track daily and monthly quota reset timers inside your ${brand} AI gateway workspace.`,
     },
     '/billing': {
       canonicalPath: '/billing',
       title: `${brand} Console — Wallet Top-Ups & Payment History`,
-      description: `Add wallet credits via UPI or cards, redeem voucher codes, and inspect billing receipts inside your ${brand} AI gateway account.`,
+      description: `Add USD wallet credits via PayPal, redeem prepaid voucher codes, and inspect billing receipts inside your ${brand} AI gateway account.`,
     },
     '/rpm': {
       canonicalPath: '/rpm',

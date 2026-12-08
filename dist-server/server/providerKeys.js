@@ -748,6 +748,8 @@ export async function importApinexCatalogModels() {
         upstream_provider = 'apinex'
     WHERE id = ?
   `);
+    const rawMultiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0'));
+    const priceMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier >= 1 && rawMultiplier <= 50 ? rawMultiplier : 5.0;
     const tx = db.transaction((items) => {
         for (const item of items) {
             if (!isValidModelId(item.id))
@@ -763,12 +765,12 @@ export async function importApinexCatalogModels() {
                     : item.provider !== 'Free'
                         ? item.provider
                         : (familyFromUpstreamId(item.id) ?? 'GPT');
-            const inputMicros = isFree ? 0 : Math.round((item.inputPrice || 0.1) * 1_000_000);
+            const inputMicros = isFree ? 0 : Math.round((item.inputPrice || 0.1) * priceMultiplier * 1_000_000);
             const outputMicros = isFree
                 ? 0
                 : isJev && item.outputPrice === 0
                     ? 0
-                    : Math.round((item.outputPrice || item.inputPrice || 0.1) * 1_000_000);
+                    : Math.round((item.outputPrice || item.inputPrice || 0.1) * priceMultiplier * 1_000_000);
             const tokenWeight = isFree ? (item.tokenWeight && item.tokenWeight > 0 ? item.tokenWeight : 1) : 0;
             const contextWindow = item.contextWindow && item.contextWindow !== '—' ? item.contextWindow : '1M';
             const existing = db

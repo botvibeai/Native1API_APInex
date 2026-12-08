@@ -91,8 +91,8 @@ export function Billing() {
       setWatchPaymentId(paymentId)
       setBanner(
         paymentId
-          ? 'Payment detected — waiting for blockchain confirmation and automatic credit…'
-          : 'Payment received — balance updates after confirmation',
+          ? 'Payment detected — waiting for confirmation and automatic USD credit…'
+          : 'Payment received — USD balance updates after confirmation',
       )
       toast('Payment flow returned — watching for credit…')
       void refresh()
@@ -126,7 +126,7 @@ export function Billing() {
           setWatchPaymentId(null)
           void refresh()
         } else if (row.uiStatus === 'confirming') {
-          setBanner('Waiting blockchain confirmations…')
+          setBanner('Waiting for PayPal confirmation…')
         } else if (row.uiStatus === 'failed' || row.uiStatus === 'expired') {
           setBanner(row.statusLabel)
           setWatchPaymentId(null)
@@ -246,28 +246,8 @@ export function Billing() {
                 type="button"
                 className="method-card"
                 disabled
-                title="Crypto payments are currently disabled"
-                style={{ opacity: 0.5, cursor: 'not-allowed' }}
-              >
-                <div className="method-info">
-                  <span className="rpm-method-title">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <circle cx="12" cy="12" r="9.5" />
-                      <path d="M8.5 8h4.5a2 2 0 0 1 0 4H8.5m0 0H14a2 2 0 0 1 0 4H8.5" />
-                      <path d="M8.5 6.5v11" />
-                      <path d="M11 5v2m0 10v2m3-14v2m0 10v2" />
-                    </svg>
-                    Crypto Gateway (Disabled)
-                  </span>
-                  <small>Payments disabled — configure your crypto gateway</small>
-                </div>
-              </button>
-              <button
-                type="button"
-                className="method-card"
-                disabled
-                title="Card payments are currently disabled"
-                style={{ opacity: 0.5, cursor: 'not-allowed' }}
+                title="PayPal USD checkout is currently being finalized in sandbox testing"
+                style={{ opacity: 0.65, cursor: 'not-allowed' }}
               >
                 <div className="method-info">
                   <span className="rpm-method-title">
@@ -275,16 +255,16 @@ export function Billing() {
                       <rect x="2" y="5" width="20" height="14" rx="2" />
                       <line x1="2" y1="10" x2="22" y2="10" />
                     </svg>
-                    Card / Pay (Disabled)
+                    PayPal (USD) · Coming Soon
                   </span>
-                  <small>Payments disabled — configure your card gateway</small>
+                  <small>PayPal USD checkout is currently in sandbox setup</small>
                 </div>
               </button>
             </div>
           </div>
 
           <button className="btn btn-primary btn-lg pay-btn" type="button" disabled>
-            Payments disabled (configure provider)
+            PayPal Checkout (Coming Soon)
           </button>
         </section>
       </div>

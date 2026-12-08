@@ -550,7 +550,7 @@ export function Layout() {
                 <h3>Referrals</h3>
                 <p>
                   {rewards
-                    ? `Share your referral link. After a referred user's first crypto top-up of $${rewards.minPurchaseDollars}+, you get ${formatUsdExact(rewards.referrerRewardUsd)}, and they get ${formatUsdExact(rewards.refereeRewardUsd)}.`
+                    ? `Share your referral link. After a referred user's first USD top-up of $${rewards.minPurchaseDollars}+, you get ${formatUsdExact(rewards.referrerRewardUsd)}, and they get ${formatUsdExact(rewards.refereeRewardUsd)}.`
                     : 'Share your referral link and earn bonuses when friends top up.'}
                 </p>
               </div>
@@ -752,7 +752,7 @@ export function Layout() {
                 <div className="settings-row">
                   <div className="settings-row-col">
                     <span className="settings-row-label">Top up account</span>
-                    <span className="settings-row-sub">Deposit via Crypto</span>
+                    <span className="settings-row-sub">Fund balance in USD via PayPal</span>
                   </div>
                   <button
                     className="btn btn-primary btn-sm"
