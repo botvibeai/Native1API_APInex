@@ -62,10 +62,10 @@ function payFromRow(row: {
   }
 }
 
-function tableColumns(table: string) {
+async function tableColumns(table: string) {
   try {
     return new Set(
-      (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name),
+      ((await db.prepare(`PRAGMA table_info(${table})`).all()) as Array<{ name: string }>).map((c) => c.name),
     )
   } catch {
     return new Set<string>()
@@ -73,7 +73,7 @@ function tableColumns(table: string) {
 }
 
 /** Aggregate paid rows with optional since/until filters on credited_at. */
-function sumPaymentTable(
+async function sumPaymentTable(
   table: 'crypto_payments' | 'subscription_payments' | 'rpm_payments',
   opts: {
     since?: string
@@ -84,7 +84,7 @@ function sumPaymentTable(
     groupByTier?: boolean
   } = {},
 ) {
-  const cols = tableColumns(table)
+  const cols = await tableColumns(table)
   if (!cols.has('credited_at') || !cols.has('amount_cents')) {
     return opts.groupByDay || opts.groupByTier ? [] : emptyPay()
   }
@@ -119,9 +119,9 @@ function sumPaymentTable(
   const solAmountExpr =
     hasRaw || hasPay
       ? `CASE
-      WHEN ${hasRaw ? `CAST(COALESCE(expected_raw_amount, '0') AS REAL) > 0` : '0'}
+      WHEN ${hasRaw ? `CAST(COALESCE(expected_raw_amount, '0') AS REAL) > 0` : 'FALSE'}
         THEN ${hasRaw ? `CAST(COALESCE(expected_raw_amount, '0') AS REAL) / 1000000000.0` : '0'}
-      WHEN ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL) >= 1000` : '0'}
+      WHEN ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL) >= 1000` : 'FALSE'}
         THEN ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL) / 1000000000.0` : '0'}
       ELSE ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL)` : '0'}
     END`
@@ -148,7 +148,7 @@ function sumPaymentTable(
 
   const group: string[] = []
   if (opts.groupByDay) group.push('day')
-  if (opts.groupByTier && cols.has('tier')) group.push('tier')
+  if (opts.groupByTier && cols.has('tier')) group.push('lower(tier)')
 
   const sql = `SELECT ${selectBits.filter(Boolean).join(', ')}
     FROM ${table}
@@ -156,38 +156,38 @@ function sumPaymentTable(
     ${group.length ? `GROUP BY ${group.join(', ')}` : ''}`
 
   if (opts.groupByDay || opts.groupByTier) {
-    return db.prepare(sql).all(...params) as Array<Record<string, unknown>>
+    return (await db.prepare(sql).all(...params)) as Array<Record<string, unknown>>
   }
-  return db.prepare(sql).get(...params) as Record<string, unknown>
+  return (await db.prepare(sql).get(...params)) as Record<string, unknown>
 }
 
-function countUsersSeen(sinceMs: number, now = new Date()) {
+async function countUsersSeen(sinceMs: number, now = new Date()) {
   return Number(
     (
-      db
+      (await db
         .prepare(`SELECT COUNT(*) AS count FROM users WHERE last_seen_at >= ?`)
-        .get(isoAgo(sinceMs, now)) as { count?: number }
+        .get(isoAgo(sinceMs, now))) as { count?: number }
     )?.count ?? 0,
   )
 }
 
-function countUsersCreated(sinceMs: number, now = new Date()) {
+async function countUsersCreated(sinceMs: number, now = new Date()) {
   return Number(
     (
-      db
+      (await db
         .prepare(`SELECT COUNT(*) AS count FROM users WHERE created_at >= ?`)
-        .get(isoAgo(sinceMs, now)) as { count?: number }
+        .get(isoAgo(sinceMs, now))) as { count?: number }
     )?.count ?? 0,
   )
 }
 
-function playgroundStats(now = new Date()) {
+async function playgroundStats(now = new Date()) {
   const h1 = isoAgo(3_600_000, now)
   const d1 = isoAgo(DAY_MS, now)
   const d7 = isoAgo(7 * DAY_MS, now)
   const d31 = isoAgo(31 * DAY_MS, now)
   try {
-    const row = db
+    const row = (await db
       .prepare(
         `SELECT
            COUNT(DISTINCT CASE WHEN e.created_at >= ? THEN e.user_id END) AS users1h,
@@ -204,7 +204,7 @@ function playgroundStats(now = new Date()) {
          INNER JOIN api_keys k ON k.id = e.api_key_id
          WHERE k.name = '__playground' AND e.user_id IS NOT NULL`,
       )
-      .get(h1, d1, d7, d31, h1, d1, d7, d31) as Record<string, number>
+      .get(h1, d1, d7, d31, h1, d1, d7, d31)) as Record<string, number>
     return {
       users1h: Number(row.users1h) || 0,
       users24h: Number(row.users24h) || 0,
@@ -225,14 +225,14 @@ function playgroundStats(now = new Date()) {
   }
 }
 
-function apiUserWindows(now = new Date()) {
+async function apiUserWindows(now = new Date()) {
   const m1 = isoAgo(60_000, now)
   const m5 = isoAgo(300_000, now)
   const h1 = isoAgo(3_600_000, now)
   const d1 = isoAgo(DAY_MS, now)
   const d7 = isoAgo(7 * DAY_MS, now)
   const d31 = isoAgo(31 * DAY_MS, now)
-  const row = db
+  const row = (await db
     .prepare(
       `SELECT
          COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS current,
@@ -244,7 +244,7 @@ function apiUserWindows(now = new Date()) {
        FROM usage_events
        WHERE user_id IS NOT NULL AND created_at >= ?`,
     )
-    .get(m1, m5, h1, d1, d7, d31) as Record<string, number>
+    .get(m1, m5, h1, d1, d7, d31)) as Record<string, number>
   return {
     current: Number(row.current) || 0,
     last5m: Number(row.last5m) || 0,
@@ -262,14 +262,14 @@ function formatAssetTotals(sol: number) {
   }
 }
 
-function buildDashboardRow(
+async function buildDashboardRow(
   label: string,
   since?: string,
   until?: string,
   opts?: { isDay?: boolean },
 ) {
   const tokens = payFromRow(
-    sumPaymentTable('crypto_payments', { since, until }) as {
+    (await sumPaymentTable('crypto_payments', { since, until })) as {
       buys?: number
       usd?: number
       sol?: number
@@ -294,10 +294,10 @@ function buildDashboardRow(
   }
 }
 
-function listDashboardDays(limitDays = 60) {
+async function listDashboardDays(limitDays = 60) {
   const daySet = new Set<string>()
-  const collect = (table: string) => {
-    const rows = db
+  const collect = async (table: string) => {
+    const rows = (await db
       .prepare(
         `SELECT substr(credited_at, 1, 10) AS day
          FROM ${table}
@@ -306,10 +306,10 @@ function listDashboardDays(limitDays = 60) {
          ORDER BY day DESC
          LIMIT ?`,
       )
-      .all(limitDays) as Array<{ day: string }>
+      .all(limitDays)) as Array<{ day: string }>
     for (const row of rows) if (row.day) daySet.add(row.day)
   }
-  collect('crypto_payments')
+  await collect('crypto_payments')
   return [...daySet].sort((a, b) => (a < b ? 1 : -1)).slice(0, limitDays)
 }
 
@@ -426,25 +426,26 @@ export async function buildAdminStatistics(input: {
   }
 
   const totalUsers = Number(
-    (db.prepare(`SELECT COUNT(*) AS count FROM users`).get() as { count?: number })?.count ?? 0,
+    ((await db.prepare(`SELECT COUNT(*) AS count FROM users`).get()) as { count?: number })?.count ?? 0,
   )
 
-  const summaryRows = [
+  const summaryRows = await Promise.all([
     buildDashboardRow('Last 24h', isoAgo(DAY_MS, now)),
     buildDashboardRow('Last 7 days', isoAgo(7 * DAY_MS, now)),
     buildDashboardRow('Last 30 days', isoAgo(30 * DAY_MS, now)),
     buildDashboardRow('All time'),
-  ]
+  ])
 
-  const dashboardDays = listDashboardDays(45)
+  const dashboardDays = await listDashboardDays(45)
   const earliestDay = dashboardDays[dashboardDays.length - 1]
   const sinceEarliestIso = earliestDay ? `${earliestDay}T00:00:00.000Z` : undefined
 
   // Bulk query daily payment data once across all 45 days instead of 180 sequential queries
-  const allTokensDays = (sumPaymentTable('crypto_payments', {
-    since: sinceEarliestIso,
-    groupByDay: true,
-  }) as Array<{ day?: string; buys?: number; usd?: number; sol?: number }>) || []
+  const allTokensDays =
+    ((await sumPaymentTable('crypto_payments', {
+      since: sinceEarliestIso,
+      groupByDay: true,
+    })) as Array<{ day?: string; buys?: number; usd?: number; sol?: number }>) || []
 
   const tokensByDay = new Map(allTokensDays.map((r) => [r.day || '', payFromRow(r)]))
 
@@ -469,34 +470,42 @@ export async function buildAdminStatistics(input: {
   })
 
   // Charts — daily series. Fast single-query aggregation with GROUP BY substr(created_at, 1, 10)
-  const dailyUsers = (
+  const dailyUsers = async (
     table: 'usage_events' | 'users',
     idColumn: 'user_id' | 'id',
     timestampColumn: 'created_at' = 'created_at',
   ) => {
-    const rows = db.prepare(
-      `SELECT substr(${timestampColumn}, 1, 10) AS day, COUNT(DISTINCT ${idColumn}) AS count
-       FROM ${table}
-       WHERE ${timestampColumn} >= ? AND ${timestampColumn} < ?
-       GROUP BY day`,
-    ).all(range.fromIso, range.toIsoExclusive) as Array<{ day?: string; count?: number }>
+    const rows = (await db
+      .prepare(
+        `SELECT substr(${timestampColumn}, 1, 10) AS day, COUNT(DISTINCT ${idColumn}) AS count
+         FROM ${table}
+         WHERE ${timestampColumn} >= ? AND ${timestampColumn} < ?
+         GROUP BY day`,
+      )
+      .all(range.fromIso, range.toIsoExclusive)) as Array<{ day?: string; count?: number }>
     const map = new Map(rows.map((r) => [String(r.day ?? ''), Number(r.count) || 0]))
     return range.days.map((day) => ({
       day,
       value: map.get(day) ?? 0,
     }))
   }
-  const activeRows = dailyUsers('usage_events', 'user_id')
-  const newUserRows = dailyUsers('users', 'id')
 
-  const dailyAgg = (
+  const dailyAgg = async (
     table: 'crypto_payments' | 'subscription_payments' | 'rpm_payments',
   ) =>
-    sumPaymentTable(table, {
+    (await sumPaymentTable(table, {
       since: range.fromIso,
       until: range.toIsoExclusive,
       groupByDay: true,
-    }) as Array<{ day?: string; buys?: number; usd?: number; sol?: number; tokens_sold?: number }>
+    })) as Array<{ day?: string; buys?: number; usd?: number; sol?: number; tokens_sold?: number }>
+
+  const [activeRows, newUserRows, cryptoDailyRows, subDailyRows, rpmDailyRows] = await Promise.all([
+    dailyUsers('usage_events', 'user_id'),
+    dailyUsers('users', 'id'),
+    dailyAgg('crypto_payments'),
+    dailyAgg('subscription_payments'),
+    dailyAgg('rpm_payments'),
+  ])
 
   const toMetricMaps = (
     rows: Array<{ day?: string; buys?: number; usd?: number; sol?: number; tokens_sold?: number }>,
@@ -519,9 +528,9 @@ export async function buildAdminStatistics(input: {
     return { valueMap, extra }
   }
 
-  const topUpsDaily = toMetricMaps(dailyAgg('crypto_payments'), 'usd')
-  const subscriptionsDaily = toMetricMaps(dailyAgg('subscription_payments'), 'usd')
-  const rpmDaily = toMetricMaps(dailyAgg('rpm_payments'), 'usd')
+  const topUpsDaily = toMetricMaps(cryptoDailyRows, 'usd')
+  const subscriptionsDaily = toMetricMaps(subDailyRows, 'usd')
+  const rpmDaily = toMetricMaps(rpmDailyRows, 'usd')
 
   const chartSeries = {
     subscriptionPurchases: buildSeries(range.days, subscriptionsDaily.valueMap, subscriptionsDaily.extra),
@@ -560,14 +569,14 @@ export async function buildAdminStatistics(input: {
 
   if (needle) {
     const like = `%${needle}%`
-    const owner = db
+    const owner = (await db
       .prepare(
         `SELECT id, display_id AS userId, name, email
          FROM users
          WHERE email LIKE ? OR CAST(display_id AS TEXT) = ?
          LIMIT 1`,
       )
-      .get(like, needle) as
+      .get(like, needle)) as
       | {
           id?: string
           userId?: number
@@ -577,7 +586,7 @@ export async function buildAdminStatistics(input: {
       | undefined
 
     if (owner?.id) {
-      const invited = db
+      const invited = (await db
         .prepare(
           `SELECT u.display_id AS referralId, u.name AS referralName, u.email AS referralEmail,
                   u.created_at AS date
@@ -585,7 +594,7 @@ export async function buildAdminStatistics(input: {
            WHERE u.referred_by = ?
            ORDER BY datetime(u.created_at) DESC`,
         )
-        .all(owner.id) as Array<Record<string, unknown>>
+        .all(owner.id)) as Array<Record<string, unknown>>
 
       referrals = invited.map((row, index) => ({
         id: index + 1,
@@ -604,7 +613,7 @@ export async function buildAdminStatistics(input: {
     }
   } else {
     // Full referral pairs list when no search filter.
-    const pairs = db
+    const pairs = (await db
       .prepare(
         `SELECT
            r.display_id AS referralId,
@@ -620,7 +629,7 @@ export async function buildAdminStatistics(input: {
          ORDER BY datetime(r.created_at) DESC
          LIMIT 500`,
       )
-      .all() as Array<Record<string, unknown>>
+      .all()) as Array<Record<string, unknown>>
 
     referrals = pairs.map((row, index) => ({
       id: index + 1,
@@ -640,6 +649,32 @@ export async function buildAdminStatistics(input: {
     }))
   }
 
+  const [
+    seen1m,
+    seen5m,
+    seen1h,
+    seen24h,
+    seen7d,
+    seen31d,
+    apiUsers,
+    newToday,
+    newWeek,
+    newMonth,
+    playground,
+  ] = await Promise.all([
+    countUsersSeen(60_000, now),
+    countUsersSeen(300_000, now),
+    countUsersSeen(3_600_000, now),
+    countUsersSeen(DAY_MS, now),
+    countUsersSeen(7 * DAY_MS, now),
+    countUsersSeen(31 * DAY_MS, now),
+    apiUserWindows(now),
+    countUsersCreated(DAY_MS, now),
+    countUsersCreated(7 * DAY_MS, now),
+    countUsersCreated(30 * DAY_MS, now),
+    playgroundStats(now),
+  ])
+
   const finalResult = {
     prices: {
       solUsd,
@@ -647,21 +682,21 @@ export async function buildAdminStatistics(input: {
     },
     statistics: {
       online: {
-        current: countUsersSeen(60_000, now),
-        last5m: countUsersSeen(300_000, now),
-        last1h: countUsersSeen(3_600_000, now),
-        last24h: countUsersSeen(DAY_MS, now),
-        last7d: countUsersSeen(7 * DAY_MS, now),
-        last31d: countUsersSeen(31 * DAY_MS, now),
+        current: seen1m,
+        last5m: seen5m,
+        last1h: seen1h,
+        last24h: seen24h,
+        last7d: seen7d,
+        last31d: seen31d,
       },
-      apiUsers: apiUserWindows(now),
+      apiUsers,
       users: {
         total: totalUsers,
-        newToday: countUsersCreated(DAY_MS, now),
-        newWeek: countUsersCreated(7 * DAY_MS, now),
-        newMonth: countUsersCreated(30 * DAY_MS, now),
+        newToday,
+        newWeek,
+        newMonth,
       },
-      playground: playgroundStats(now),
+      playground,
     },
     dashboard: [...summaryRows, ...dayRows],
     charts: {

@@ -67,7 +67,7 @@ export function bonusLabel(
   return `+${percent}% (${targetName}) · ${window}`
 }
 
-export function grantUserPromoBonus(input: {
+export async function grantUserPromoBonus(input: {
   userId: string
   promoId: string
   target: PromoBonusTarget
@@ -79,29 +79,31 @@ export function grantUserPromoBonus(input: {
   const expiresAt = new Date(Date.now() + ms).toISOString()
   const createdAt = nowIso()
 
-  db.prepare(
-    `INSERT INTO user_promo_bonuses
-      (user_id, promo_id, target, bonus_percent, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET
-       promo_id = excluded.promo_id,
-       target = excluded.target,
-       bonus_percent = excluded.bonus_percent,
-       expires_at = excluded.expires_at,
-       created_at = excluded.created_at`,
-  ).run(input.userId, input.promoId, input.target, input.bonusPercent, expiresAt, createdAt)
+  await db
+    .prepare(
+      `INSERT INTO user_promo_bonuses
+        (user_id, promo_id, target, bonus_percent, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         promo_id = excluded.promo_id,
+         target = excluded.target,
+         bonus_percent = excluded.bonus_percent,
+         expires_at = excluded.expires_at,
+         created_at = excluded.created_at`,
+    )
+    .run(input.userId, input.promoId, input.target, input.bonusPercent, expiresAt, createdAt)
 
   const label = bonusLabel(input.target, input.bonusPercent, input.durationUnit, input.durationValue)
   return { expiresAt, label }
 }
 
-export function getActivePromoBonus(userId: string): ActivePromoBonus | null {
-  const row = db
+export async function getActivePromoBonus(userId: string): Promise<ActivePromoBonus | null> {
+  const row = (await db
     .prepare(
       `SELECT promo_id, target, bonus_percent, expires_at
        FROM user_promo_bonuses WHERE user_id = ?`,
     )
-    .get(userId) as
+    .get(userId)) as
     | { promo_id: string | null; target: string; bonus_percent: number; expires_at: string }
     | undefined
   if (!row) return null
@@ -120,8 +122,11 @@ export function getActivePromoBonus(userId: string): ActivePromoBonus | null {
   }
 }
 
-export function getPromoBonusPct(userId: string, context: 'topup' | 'subscription'): number {
-  const active = getActivePromoBonus(userId)
+export async function getPromoBonusPct(
+  userId: string,
+  context: 'topup' | 'subscription',
+): Promise<number> {
+  const active = await getActivePromoBonus(userId)
   if (!active) return 0
   if (active.target === 'both' || active.target === context) {
     return active.bonusPercent
@@ -129,11 +134,11 @@ export function getPromoBonusPct(userId: string, context: 'topup' | 'subscriptio
   return 0
 }
 
-export function applyCombinedTopupBonus(userId: string, baseTokens: number) {
-  const promoBonusPct = getPromoBonusPct(userId, 'topup')
+export async function applyCombinedTopupBonus(userId: string, baseTokens: number) {
+  const promoBonusPct = await getPromoBonusPct(userId, 'topup')
   const base = Math.max(0, Math.round(Number(baseTokens) || 0))
   const bonusTokens = base > 0 && promoBonusPct > 0 ? Math.round((base * promoBonusPct) / 100) : 0
-  const activePromo = getActivePromoBonus(userId)
+  const activePromo = await getActivePromoBonus(userId)
 
   return {
     tokens: base + bonusTokens,
@@ -145,11 +150,11 @@ export function applyCombinedTopupBonus(userId: string, baseTokens: number) {
   }
 }
 
-export function applyCombinedSubscriptionBonus(userId: string, baseTokens: number) {
-  const promoBonusPct = getPromoBonusPct(userId, 'subscription')
+export async function applyCombinedSubscriptionBonus(userId: string, baseTokens: number) {
+  const promoBonusPct = await getPromoBonusPct(userId, 'subscription')
   const base = Math.max(0, Math.round(Number(baseTokens) || 0))
   const bonusTokens = base > 0 && promoBonusPct > 0 ? Math.round((base * promoBonusPct) / 100) : 0
-  const activePromo = getActivePromoBonus(userId)
+  const activePromo = await getActivePromoBonus(userId)
 
   return {
     tokens: base + bonusTokens,

@@ -4,6 +4,7 @@ import { activateSubscription, getSubscriptionPlan } from './subscriptions.js'
 import { applyOfferCents, getActiveSubscriptionOffer } from './subscriptionOffers.js'
 import { tryGrantReferralReward } from './referrals.js'
 import { levelSourceRef, recordLevelSpend } from './accountLevels.js'
+import { isPayPalConfigured, captureAndCreditSubscription } from './paypal.js'
 import { type SubscriptionPlanKey } from '../shared/subscriptions.js'
 
 type ExtraTokenPaymentRow = {
@@ -34,33 +35,32 @@ type ExtraTokenPaymentRow = {
 }
 
 export function subscriptionPayMethods(): string[] {
-  return []
+  return isPayPalConfigured() ? ['paypal'] : []
 }
 
 export function subscriptionSolanaPayConfigured() {
   return false
 }
 
-
-function getPayment(paymentId: string): ExtraTokenPaymentRow | undefined {
-  return db.prepare(`SELECT * FROM subscription_payments WHERE id = ?`).get(paymentId) as
+async function getPayment(paymentId: string): Promise<ExtraTokenPaymentRow | undefined> {
+  return (await db.prepare(`SELECT * FROM subscription_payments WHERE id = ?`).get(paymentId)) as
     | ExtraTokenPaymentRow
     | undefined
 }
 
-function getPaymentByOrder(orderId: string): ExtraTokenPaymentRow | undefined {
-  return db.prepare(`SELECT * FROM subscription_payments WHERE order_id = ?`).get(orderId) as
+async function getPaymentByOrder(orderId: string): Promise<ExtraTokenPaymentRow | undefined> {
+  return (await db.prepare(`SELECT * FROM subscription_payments WHERE order_id = ?`).get(orderId)) as
     | ExtraTokenPaymentRow
     | undefined
 }
 
-function resolvePlan(planKey: SubscriptionPlanKey, userId?: string, _customTokens?: number) {
+async function resolvePlan(planKey: SubscriptionPlanKey, userId?: string, _customTokens?: number) {
   if (planKey === 'custom') throw new Error('Choose a subscription plan')
-  const plan = getSubscriptionPlan(planKey)
+  const plan = await getSubscriptionPlan(planKey)
   if (!plan) throw new Error('Unknown subscription plan')
   if (!plan.enabled) throw new Error('This plan is unavailable')
   const listCents = Math.max(0, Math.round(plan.priceCents))
-  const offer = userId ? getActiveSubscriptionOffer(userId) : null
+  const offer = userId ? await getActiveSubscriptionOffer(userId) : null
   const amountCents = applyOfferCents(listCents, offer)
   if (amountCents < 1) throw new Error('Invalid plan price')
   return { plan, amountCents, amountUsd: Number((amountCents / 100).toFixed(2)), listCents, offer }
@@ -72,18 +72,18 @@ export async function quoteSubscription(input: {
   userId?: string
   tokens?: number
 }) {
-  resolvePlan(input.planKey, input.userId, input.tokens)
+  await resolvePlan(input.planKey, input.userId, input.tokens)
 
   throw new Error('Crypto payments are currently disabled')
 }
 
-export function creditSubscriptionPayment(
+export async function creditSubscriptionPayment(
   payment: ExtraTokenPaymentRow,
   externalRef: string,
   options: { claimSignature?: boolean } = {},
 ) {
-  return db.transaction(() => {
-    const fresh = getPayment(payment.id)
+  return db.transaction(async () => {
+    const fresh = await getPayment(payment.id)
     if (!fresh) throw new Error('Payment missing')
     if (fresh.credited_at) {
       return {
@@ -108,7 +108,7 @@ export function creditSubscriptionPayment(
     }
 
     if (options.claimSignature) {
-      claimPaymentSignatureOrThrow({
+      await claimPaymentSignatureOrThrow({
         signature: externalRef,
         flow: 'subscription',
         paymentId: fresh.id,
@@ -116,7 +116,7 @@ export function creditSubscriptionPayment(
       })
     }
 
-    const activated = activateSubscription({
+    const activated = await activateSubscription({
       userId: fresh.user_id,
       planKey: fresh.plan_key,
       source: 'purchase',
@@ -128,7 +128,7 @@ export function creditSubscriptionPayment(
     })
 
     const when = nowIso()
-    db.prepare(
+    await db.prepare(
       `UPDATE subscription_payments
        SET status = 'finished', credited_at = ?, subscription_id = ?,
            payment_id = COALESCE(payment_id, ?), raw_status = 'finished', updated_at = ?
@@ -136,7 +136,7 @@ export function creditSubscriptionPayment(
     ).run(when, activated.subscription.id, externalRef, when, fresh.id)
 
     try {
-      db.prepare(
+      await db.prepare(
         `UPDATE extra_token_payments
          SET status = 'finished', credited_at = ?, payment_id = COALESCE(payment_id, ?),
              raw_status = 'finished', updated_at = ?
@@ -166,11 +166,11 @@ export function creditSubscriptionPayment(
   })()
 }
 
-function afterCredit(result: ReturnType<typeof creditSubscriptionPayment>) {
+async function afterCredit(result: Awaited<ReturnType<typeof creditSubscriptionPayment>>) {
   if (result.already) return
 
   try {
-    tryGrantReferralReward({
+    await tryGrantReferralReward({
       userId: result.userId,
       paymentId: result.paymentId ?? result.orderId ?? result.subscriptionId ?? '',
       amountCents: result.amountCents,
@@ -179,7 +179,7 @@ function afterCredit(result: ReturnType<typeof creditSubscriptionPayment>) {
     console.error('[referral] grant on token purchase credit failed', error)
   }
   try {
-    recordLevelSpend({
+    await recordLevelSpend({
       userId: result.userId,
       amountCents: result.amountCents,
       sourceRef: levelSourceRef('tokens', result.paymentId || result.orderId),
@@ -199,8 +199,8 @@ export async function createSubscriptionCryptoPurchase(_input: {
   throw new Error('Crypto payments are currently disabled')
 }
 
-export function creditSubscriptionCryptoOrder(orderId: string, npPaymentId?: string | null) {
-  const payment = getPaymentByOrder(orderId)
+export async function creditSubscriptionCryptoOrder(orderId: string, npPaymentId?: string | null) {
+  const payment = await getPaymentByOrder(orderId)
   if (!payment) return null
   if (payment.credited_at) {
     return {
@@ -213,10 +213,10 @@ export function creditSubscriptionCryptoOrder(orderId: string, npPaymentId?: str
     }
   }
 
-  const credited = creditSubscriptionPayment(payment, npPaymentId || payment.order_id, {
+  const credited = await creditSubscriptionPayment(payment, npPaymentId || payment.order_id, {
     claimSignature: true,
   })
-  afterCredit(credited)
+  await afterCredit(credited)
   return {
     ok: true as const,
     already: false as const,
@@ -236,7 +236,7 @@ export async function submitSubscriptionPurchase(_input: {
 }
 
 export async function verifyAndCreditSubscriptionPayment(paymentId: string) {
-  const payment = getPayment(paymentId)
+  const payment = await getPayment(paymentId)
   if (!payment) return { credited: false as const, error: 'Payment not found' }
   if (payment.credited_at) {
     return {
@@ -244,6 +244,25 @@ export async function verifyAndCreditSubscriptionPayment(paymentId: string) {
       already: true as const,
       signature: payment.payment_id,
       subscriptionId: payment.subscription_id,
+    }
+  }
+  if (payment.provider === 'paypal') {
+    const cap = await captureAndCreditSubscription(payment.id, payment.user_id)
+    if (cap.credited) {
+      const updated = await getPayment(payment.id)
+      return {
+        credited: true as const,
+        already: cap.already,
+        signature: updated?.payment_id ?? null,
+        subscriptionId: updated?.subscription_id ?? null,
+      }
+    }
+    return {
+      credited: false as const,
+      confirming: false as const,
+      provider: 'paypal' as const,
+      invoiceUrl: payment.invoice_url,
+      status: cap.status || payment.status,
     }
   }
   if (payment.provider === 'crypto') {
@@ -258,8 +277,8 @@ export async function verifyAndCreditSubscriptionPayment(paymentId: string) {
   return { credited: false as const, error: 'Payment not found' }
 }
 
-export function getSubscriptionPaymentPublic(paymentId: string, userId: string) {
-  const payment = getPayment(paymentId)
+export async function getSubscriptionPaymentPublic(paymentId: string, userId: string) {
+  const payment = await getPayment(paymentId)
   if (!payment || payment.user_id !== userId) return null
   return {
     id: payment.id,

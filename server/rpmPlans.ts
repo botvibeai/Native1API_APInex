@@ -3,6 +3,7 @@ import { levelSourceRef, recordLevelSpend } from './accountLevels.js'
 import { tryGrantReferralReward } from './referrals.js'
 import { getSiteLinks } from './siteLinks.js'
 import { claimPaymentSignatureOrThrow } from './paymentSignatures.js'
+import { isPayPalConfigured } from './paypal.js'
 import {
   DEFAULT_RPM_CATALOG,
   MAX_RPM,
@@ -47,8 +48,8 @@ function clampCents(value: unknown, fallback: number) {
   return Math.min(1_000_000, n)
 }
 
-export function getRpmCatalog(): RpmCatalogPlan[] {
-  const raw = getSetting(CATALOG_KEY, '')
+export async function getRpmCatalog(): Promise<RpmCatalogPlan[]> {
+  const raw = await getSetting(CATALOG_KEY, '')
   const byKey = new Map(DEFAULT_RPM_CATALOG.map((plan) => [plan.key, { ...plan }]))
   if (raw) {
     try {
@@ -78,8 +79,8 @@ export function getRpmCatalog(): RpmCatalogPlan[] {
   return DEFAULT_RPM_CATALOG.map((plan) => byKey.get(plan.key) ?? { ...plan })
 }
 
-export function saveRpmCatalog(input: Array<Partial<RpmCatalogPlan> & { key: RpmPlanKey }>): RpmCatalogPlan[] {
-  const current = getRpmCatalog()
+export async function saveRpmCatalog(input: Array<Partial<RpmCatalogPlan> & { key: RpmPlanKey }>): Promise<RpmCatalogPlan[]> {
+  const current = await getRpmCatalog()
   const next = current.map((plan) => {
     const patch = input.find((row) => row.key === plan.key)
     if (!patch) return plan
@@ -97,7 +98,7 @@ export function saveRpmCatalog(input: Array<Partial<RpmCatalogPlan> & { key: Rpm
       custom: false,
     }
   })
-  setSetting(CATALOG_KEY, JSON.stringify(next))
+  await setSetting(CATALOG_KEY, JSON.stringify(next))
   return next
 }
 
@@ -107,8 +108,8 @@ function planTermLabel(plan: Pick<RpmCatalogPlan, 'key' | 'custom'>) {
   return null
 }
 
-export function publicRpmPlans(): PublicRpmPlan[] {
-  return getRpmCatalog().map((plan) => ({
+export async function publicRpmPlans(): Promise<PublicRpmPlan[]> {
+  return (await getRpmCatalog()).map((plan) => ({
     key: plan.key,
     rpm: plan.rpm,
     priceCents: plan.priceCents,
@@ -130,52 +131,9 @@ function extendExpiresAt(current: string | null | undefined, days = RPM_PLAN_DAY
   return addDaysIso(base, days)
 }
 
-export function ensureRpmSchema() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS rpm_grants (
-      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-      rpm INTEGER NOT NULL,
-      note TEXT,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS rpm_payments (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      plan_key TEXT NOT NULL,
-      rpm INTEGER NOT NULL,
-      amount_cents INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      order_id TEXT NOT NULL UNIQUE,
-      payment_id TEXT,
-      pay_amount TEXT,
-      invoice_url TEXT,
-      raw_status TEXT,
-      credited_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_rpm_payments_user ON rpm_payments(user_id, created_at);
-  `)
-
-  if (tableExists('users')) {
-    const cols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
-    if (!cols.some((column) => column.name === 'rpm_plan')) {
-      db.exec("ALTER TABLE users ADD COLUMN rpm_plan TEXT NOT NULL DEFAULT 'free'")
-    }
-    if (!cols.some((column) => column.name === 'rpm_expires_at')) {
-      db.exec('ALTER TABLE users ADD COLUMN rpm_expires_at TEXT')
-    }
-  }
-  if (tableExists('rpm_grants')) {
-    const grantCols = db.prepare('PRAGMA table_info(rpm_grants)').all() as Array<{ name: string }>
-    if (!grantCols.some((column) => column.name === 'expires_at')) {
-      db.exec('ALTER TABLE rpm_grants ADD COLUMN expires_at TEXT')
-    }
-  }
+export async function ensureRpmSchema() {
+  // Schema is created idempotently during bootstrap (src/db/index.ts & server/db.ts).
 }
-
-ensureRpmSchema()
 
 type RpmPaymentRow = {
   id: string
@@ -195,17 +153,17 @@ function planLabel(plan: Pick<RpmCatalogPlan, 'key' | 'rpm' | 'custom'>) {
   return plan.custom || plan.key === 'custom' ? 'Custom' : `${plan.rpm} RPM`
 }
 
-export function getUserRpmPlanKey(userId: string): RpmPlanKey {
-  if (!tableExists('users')) return 'free'
-  const row = db.prepare(`SELECT rpm_plan FROM users WHERE id = ?`).get(userId) as { rpm_plan: string | null } | undefined
+export async function getUserRpmPlanKey(userId: string): Promise<RpmPlanKey> {
+  if (!(await tableExists('users'))) return 'free'
+  const row = (await db.prepare(`SELECT rpm_plan FROM users WHERE id = ?`).get(userId)) as { rpm_plan: string | null } | undefined
   const key = row?.rpm_plan
   if (key === 'standard' || key === 'high' || key === 'custom' || key === 'free') return key
   return 'free'
 }
 
-function expireRpmIfDue(userId: string) {
-  if (!tableExists('users')) return
-  const row = db.prepare(`SELECT rpm_plan, rpm_expires_at FROM users WHERE id = ?`).get(userId) as
+async function expireRpmIfDue(userId: string) {
+  if (!(await tableExists('users'))) return
+  const row = (await db.prepare(`SELECT rpm_plan, rpm_expires_at FROM users WHERE id = ?`).get(userId)) as
     | { rpm_plan: string | null; rpm_expires_at: string | null }
     | undefined
   if (!row) return
@@ -215,32 +173,32 @@ function expireRpmIfDue(userId: string) {
     Number.isFinite(expiresMs) &&
     expiresMs <= Date.now()
   if (planExpired) {
-    db.prepare(`UPDATE users SET rpm_plan = 'free', rpm_expires_at = NULL WHERE id = ?`).run(userId)
+    await db.prepare(`UPDATE users SET rpm_plan = 'free', rpm_expires_at = NULL WHERE id = ?`).run(userId)
   }
-  if (!tableExists('rpm_grants')) return
-  const grant = db.prepare(`SELECT expires_at FROM rpm_grants WHERE user_id = ?`).get(userId) as
+  if (!(await tableExists('rpm_grants'))) return
+  const grant = (await db.prepare(`SELECT expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
     | { expires_at: string | null }
     | undefined
   const grantMs = grant?.expires_at ? Date.parse(grant.expires_at) : NaN
   if (grant && Number.isFinite(grantMs) && grantMs <= Date.now()) {
-    db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
   }
 }
 
-export function getAccountRpm(userId: string): AccountRpm {
-  expireRpmIfDue(userId)
-  const catalog = getRpmCatalog()
-  const grant = tableExists('rpm_grants')
-    ? (db.prepare(`SELECT rpm, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId) as
+export async function getAccountRpm(userId: string): Promise<AccountRpm> {
+  await expireRpmIfDue(userId)
+  const catalog = await getRpmCatalog()
+  const grant = (await tableExists('rpm_grants'))
+    ? ((await db.prepare(`SELECT rpm, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
         | { rpm: number; expires_at: string | null }
         | undefined)
     : undefined
-  const user = tableExists('users')
-    ? (db.prepare(`SELECT rpm_expires_at FROM users WHERE id = ?`).get(userId) as
+  const user = (await tableExists('users'))
+    ? ((await db.prepare(`SELECT rpm_expires_at FROM users WHERE id = ?`).get(userId)) as
         | { rpm_expires_at: string | null }
         | undefined)
     : undefined
-  const planKey = getUserRpmPlanKey(userId)
+  const planKey = await getUserRpmPlanKey(userId)
   const plan = catalog.find((row) => row.key === planKey) ?? catalog[0]
   if (grant && Number.isFinite(grant.rpm) && grant.rpm > 0) {
     return {
@@ -266,35 +224,36 @@ export function getAccountRpm(userId: string): AccountRpm {
   }
 }
 
-export function userRpmState(userId: string) {
-  const account = getAccountRpm(userId)
-  const grant = tableExists('rpm_grants')
-    ? (db.prepare(`SELECT rpm, note, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId) as
+export async function userRpmState(userId: string) {
+  const account = await getAccountRpm(userId)
+  const grant = (await tableExists('rpm_grants'))
+    ? ((await db.prepare(`SELECT rpm, note, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
         | { rpm: number; note: string | null; expires_at: string | null }
         | undefined)
     : undefined
   return {
     ...account,
-    supportUrl: getSiteLinks().telegramSupport,
+    supportUrl: (await getSiteLinks()).telegramSupport,
     cryptoEnabled: false,
+    paypalEnabled: isPayPalConfigured(),
     grantRpm: grant?.rpm ?? null,
     grantExpiresAt: grant?.expires_at ?? null,
-    plans: publicRpmPlans(),
+    plans: await publicRpmPlans(),
   }
 }
 
-export function setUserRpmGrant(userId: string, rpm: number | null, note?: string | null) {
+export async function setUserRpmGrant(userId: string, rpm: number | null, note?: string | null) {
   if (rpm == null || rpm <= 0) {
-    db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
+    await db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
     return null
   }
   const next = clampRpm(rpm, 5)
   const now = nowIso()
-  const current = db.prepare(`SELECT expires_at FROM rpm_grants WHERE user_id = ?`).get(userId) as
+  const current = (await db.prepare(`SELECT expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
     | { expires_at: string | null }
     | undefined
   const expiresAt = extendExpiresAt(current?.expires_at)
-  db.prepare(
+  await db.prepare(
     `INSERT INTO rpm_grants (user_id, rpm, note, updated_at, expires_at)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET rpm = excluded.rpm, note = excluded.note, updated_at = excluded.updated_at, expires_at = excluded.expires_at`,
@@ -302,17 +261,17 @@ export function setUserRpmGrant(userId: string, rpm: number | null, note?: strin
   return next
 }
 
-function activatePurchasedPlan(userId: string, planKey: RpmPlanKey) {
-  const current = db.prepare(`SELECT rpm_plan, rpm_expires_at FROM users WHERE id = ?`).get(userId) as
+async function activatePurchasedPlan(userId: string, planKey: RpmPlanKey) {
+  const current = (await db.prepare(`SELECT rpm_plan, rpm_expires_at FROM users WHERE id = ?`).get(userId)) as
     | { rpm_plan: string | null; rpm_expires_at: string | null }
     | undefined
   const extendFrom = current?.rpm_plan === planKey ? current.rpm_expires_at : null
   const expiresAt = extendExpiresAt(extendFrom)
-  db.prepare(`UPDATE users SET rpm_plan = ?, rpm_expires_at = ? WHERE id = ?`).run(planKey, expiresAt, userId)
-  db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
+  await db.prepare(`UPDATE users SET rpm_plan = ?, rpm_expires_at = ? WHERE id = ?`).run(planKey, expiresAt, userId)
+  await db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
 }
 
-export function upgradeUserRpm(
+export async function upgradeUserRpm(
   userId: string,
   options: {
     rpm: number
@@ -323,7 +282,7 @@ export function upgradeUserRpm(
     orderId?: string
   },
 ) {
-  const user = db.prepare(`SELECT id, email FROM users WHERE id = ?`).get(userId) as
+  const user = (await db.prepare(`SELECT id, email FROM users WHERE id = ?`).get(userId)) as
     | { id: string; email: string | null }
     | undefined
   if (!user) throw new Error(`User not found: ${userId}`)
@@ -334,22 +293,22 @@ export function upgradeUserRpm(
   const amountCents = options.amountCents ?? (rpm >= 60 ? 2120 : 1080)
   const now = nowIso()
 
-  const current = db.prepare(`SELECT rpm_plan, rpm_expires_at FROM users WHERE id = ?`).get(userId) as
+  const current = (await db.prepare(`SELECT rpm_plan, rpm_expires_at FROM users WHERE id = ?`).get(userId)) as
     | { rpm_plan: string | null; rpm_expires_at: string | null }
     | undefined
   const extendFrom = current?.rpm_plan === planKey ? current.rpm_expires_at : null
   const expiresAt = extendExpiresAt(extendFrom, days)
 
-  db.transaction(() => {
-    db.prepare(`UPDATE users SET rpm_plan = ?, rpm_expires_at = ? WHERE id = ?`).run(planKey, expiresAt, userId)
-    db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
+  await db.transaction(async () => {
+    await db.prepare(`UPDATE users SET rpm_plan = ?, rpm_expires_at = ? WHERE id = ?`).run(planKey, expiresAt, userId)
+    await db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(userId)
 
     const paymentId = id('rpmpay')
     const orderId =
       options.orderId ||
       (options.paymentId ? `card_${options.paymentId}` : `rpm_card_${paymentId.slice(-12)}`)
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO rpm_payments
         (id, user_id, plan_key, rpm, amount_cents, status, order_id, payment_id, pay_amount, invoice_url, raw_status, credited_at, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'finished', ?, ?, ?, NULL, 'succeeded', ?, ?, ?)
@@ -373,7 +332,7 @@ export function upgradeUserRpm(
     )
 
     try {
-      recordLevelSpend({
+      await recordLevelSpend({
         userId,
         amountCents,
         sourceRef: levelSourceRef('rpm', paymentId),
@@ -383,7 +342,7 @@ export function upgradeUserRpm(
     }
 
     try {
-      tryGrantReferralReward({
+      await tryGrantReferralReward({
         userId,
         paymentId,
         amountCents,
@@ -393,10 +352,6 @@ export function upgradeUserRpm(
     }
   })()
 
-  try {
-      } catch {}
-
-  
   return { ok: true, rpm, expiresAt, planKey }
 }
 
@@ -430,9 +385,9 @@ export type CreditRpmResult =
       payAmount: string | null
     }
 
-export function creditRpmCryptoOrder(orderId: string, npPaymentId?: string | null): CreditRpmResult | null {
-  if (!tableExists('rpm_payments')) return null
-  const payment = db.prepare(`SELECT * FROM rpm_payments WHERE order_id = ?`).get(orderId) as RpmPaymentRow | undefined
+export async function creditRpmCryptoOrder(orderId: string, npPaymentId?: string | null): Promise<CreditRpmResult | null> {
+  if (!(await tableExists('rpm_payments'))) return null
+  const payment = (await db.prepare(`SELECT * FROM rpm_payments WHERE order_id = ?`).get(orderId)) as RpmPaymentRow | undefined
   if (!payment) return null
   if (payment.credited_at) {
     return { ok: true as const, already: true as const, userId: payment.user_id, planKey: payment.plan_key, rpm: payment.rpm, amountCents: payment.amount_cents, orderId, label: `${payment.rpm} RPM` }
@@ -441,13 +396,13 @@ export function creditRpmCryptoOrder(orderId: string, npPaymentId?: string | nul
   if (!isPaidRpmKey(planKey)) return null
 
   const now = nowIso()
-  const credited = db.transaction(() => {
-    const fresh = db.prepare(`SELECT credited_at, payment_id FROM rpm_payments WHERE id = ?`).get(payment.id) as { credited_at: string | null; payment_id: string | null } | undefined
+  const credited = await db.transaction(async () => {
+    const fresh = (await db.prepare(`SELECT credited_at, payment_id FROM rpm_payments WHERE id = ?`).get(payment.id)) as { credited_at: string | null; payment_id: string | null } | undefined
     if (!fresh || fresh.credited_at) return false
 
     const signature = (npPaymentId ?? fresh.payment_id ?? '').trim()
     if (signature) {
-      claimPaymentSignatureOrThrow({
+      await claimPaymentSignatureOrThrow({
         signature,
         flow: 'rpm',
         paymentId: payment.id,
@@ -455,18 +410,19 @@ export function creditRpmCryptoOrder(orderId: string, npPaymentId?: string | nul
       })
     }
 
-    activatePurchasedPlan(payment.user_id, planKey)
-    db.prepare(
+    const upd = await db.prepare(
       `UPDATE rpm_payments
        SET status = 'finished', payment_id = COALESCE(?, payment_id), credited_at = ?, updated_at = ?
-       WHERE id = ?`,
+       WHERE id = ? AND credited_at IS NULL`,
     ).run(npPaymentId ?? null, now, now, payment.id)
+    if (upd.changes !== 1) return false
+    await activatePurchasedPlan(payment.user_id, planKey)
     return true
-  }).immediate()
+  })()
 
   if (credited) {
     try {
-      recordLevelSpend({
+      await recordLevelSpend({
         userId: payment.user_id,
         amountCents: payment.amount_cents,
         sourceRef: levelSourceRef('rpm', payment.id),
@@ -476,7 +432,7 @@ export function creditRpmCryptoOrder(orderId: string, npPaymentId?: string | nul
     }
 
     try {
-      tryGrantReferralReward({
+      await tryGrantReferralReward({
         userId: payment.user_id,
         paymentId: payment.id,
         amountCents: payment.amount_cents,
@@ -502,9 +458,9 @@ export function creditRpmCryptoOrder(orderId: string, npPaymentId?: string | nul
   }
 }
 
-export function getRpmPaymentPublic(paymentId: string, userId: string) {
-  if (!tableExists('rpm_payments')) return null
-  const payment = db.prepare(`SELECT * FROM rpm_payments WHERE id = ?`).get(paymentId) as RpmPaymentRow | undefined
+export async function getRpmPaymentPublic(paymentId: string, userId: string) {
+  if (!(await tableExists('rpm_payments'))) return null
+  const payment = (await db.prepare(`SELECT * FROM rpm_payments WHERE id = ?`).get(paymentId)) as RpmPaymentRow | undefined
   if (!payment || payment.user_id !== userId) return null
   return {
     id: payment.id,
@@ -517,15 +473,15 @@ export function getRpmPaymentPublic(paymentId: string, userId: string) {
   }
 }
 
-export function adminRpmUser(userId: string) {
-  const account = getAccountRpm(userId)
-  const grant = tableExists('rpm_grants')
-    ? (db.prepare(`SELECT rpm, note, updated_at, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId) as
+export async function adminRpmUser(userId: string) {
+  const account = await getAccountRpm(userId)
+  const grant = (await tableExists('rpm_grants'))
+    ? ((await db.prepare(`SELECT rpm, note, updated_at, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
         | { rpm: number; note: string | null; updated_at: string; expires_at: string | null }
         | undefined)
     : undefined
   return {
-    planKey: getUserRpmPlanKey(userId),
+    planKey: await getUserRpmPlanKey(userId),
     rpm: account.rpm,
     label: account.label,
     expiresAt: account.expiresAt,

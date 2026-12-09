@@ -86,13 +86,15 @@ export function applyOfferCents(
   return Math.max(floor, base - discount)
 }
 
-export function getActiveSubscriptionOffer(userId: string): ActiveSubscriptionOffer | null {
-  const row = db
+export async function getActiveSubscriptionOffer(
+  userId: string,
+): Promise<ActiveSubscriptionOffer | null> {
+  const row = (await db
     .prepare(
       `SELECT discount_mode, discount_value, expires_at
        FROM user_subscription_offers WHERE user_id = ?`,
     )
-    .get(userId) as
+    .get(userId)) as
     | { discount_mode: string; discount_value: number; expires_at: string }
     | undefined
   if (!row) return null
@@ -105,13 +107,13 @@ export function getActiveSubscriptionOffer(userId: string): ActiveSubscriptionOf
   return { mode, value, expiresAt: row.expires_at, label }
 }
 
-export function consumeSubscriptionOffer(userId: string): boolean {
+export async function consumeSubscriptionOffer(userId: string): Promise<boolean> {
   if (!userId) return false
-  const result = db.prepare(`DELETE FROM user_subscription_offers WHERE user_id = ?`).run(userId)
+  const result = await db.prepare(`DELETE FROM user_subscription_offers WHERE user_id = ?`).run(userId)
   return result.changes > 0
 }
 
-export function grantSubscriptionOffer(input: {
+export async function grantSubscriptionOffer(input: {
   userId: string
   promoId: string
   mode: SubscriptionOfferMode
@@ -121,16 +123,18 @@ export function grantSubscriptionOffer(input: {
 }) {
   const expiresAt = new Date(Date.now() + offerWindowMs(input.unit, input.amount)).toISOString()
   const when = nowIso()
-  db.prepare(
-    `INSERT INTO user_subscription_offers
-      (user_id, promo_id, discount_mode, discount_value, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET
-       promo_id = excluded.promo_id,
-       discount_mode = excluded.discount_mode,
-       discount_value = excluded.discount_value,
-       expires_at = excluded.expires_at,
-       created_at = excluded.created_at`,
-  ).run(input.userId, input.promoId, input.mode, input.value, expiresAt, when)
+  await db
+    .prepare(
+      `INSERT INTO user_subscription_offers
+        (user_id, promo_id, discount_mode, discount_value, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         promo_id = excluded.promo_id,
+         discount_mode = excluded.discount_mode,
+         discount_value = excluded.discount_value,
+         expires_at = excluded.expires_at,
+         created_at = excluded.created_at`,
+    )
+    .run(input.userId, input.promoId, input.mode, input.value, expiresAt, when)
   return { expiresAt, label: offerLabel(input.mode, input.value, input.unit, input.amount) }
 }

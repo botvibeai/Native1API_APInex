@@ -33,9 +33,8 @@ export function CheckoutPayMethods({
         <button
           type="button"
           className={method === 'crypto' ? 'is-active' : ''}
-          disabled={true}
-          title="PayPal USD checkout is currently in sandbox setup"
-          style={{ opacity: 0.65, cursor: 'not-allowed' }}
+          disabled={disabled}
+          onClick={() => onChange('crypto')}
         >
           PayPal (USD)
         </button>

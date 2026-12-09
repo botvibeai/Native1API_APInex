@@ -53,7 +53,7 @@ test('payment status labels are human-readable', () => {
   assert.equal(normalizePaymentUiStatus('confirming'), 'confirming')
   assert.equal(normalizePaymentUiStatus('finished'), 'credited')
   assert.equal(paymentStatusLabel('waiting'), 'Pending payment')
-  assert.equal(paymentStatusLabel('confirming'), 'Waiting blockchain confirmations')
+  assert.equal(paymentStatusLabel('confirming'), 'Waiting for payment confirmation')
   assert.equal(paymentStatusLabel('finished'), 'Credited')
   assert.equal(paymentStatusLabel('expired'), 'Expired')
   assert.equal(paymentStatusLabel('failed'), 'Failed')

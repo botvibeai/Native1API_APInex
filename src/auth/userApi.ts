@@ -117,13 +117,26 @@ export const userApi = {
   billingConfig: () => request<BillingConfig>('/api/user/billing/config'),
   billingPayments: () => request<{ payments: BillingPayment[] }>('/api/user/billing/payments'),
   createTopup: (amountDollars: number) =>
-    request<{ ok: boolean; paymentId: string; invoiceUrl: string; amountCents: number }>(
+    request<{ ok: boolean; paymentId: string; orderId?: string; invoiceId?: string; invoiceUrl: string; amountCents: number }>(
       '/api/user/billing/topup',
       {
         method: 'POST',
         body: JSON.stringify({ amountDollars }),
       },
     ),
+  captureTopup: (paymentId: string, paypalOrderId?: string) =>
+    request<{ credited: boolean; already: boolean; status: string; amountCents: number }>(
+      '/api/user/billing/capture',
+      {
+        method: 'POST',
+        body: JSON.stringify({ paymentId, paypalOrderId }),
+      },
+    ),
+  cancelTopup: (paymentId: string) =>
+    request<{ ok: boolean }>('/api/user/billing/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ paymentId }),
+    }),
 
   subscriptions: () => request<SubscriptionsResponse>('/api/user/subscriptions'),
   subscriptionQuote: (plan: string, tokens?: number) => {
@@ -140,23 +153,49 @@ export const userApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  captureSubscription: (paymentId: string, paypalOrderId?: string) =>
+    request<SubscriptionPaymentStatus>('/api/user/subscriptions/capture', {
+      method: 'POST',
+      body: JSON.stringify({ paymentId, paypalOrderId }),
+    }),
+  cancelSubscription: (paymentId: string) =>
+    request<{ ok: boolean }>('/api/user/subscriptions/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ paymentId }),
+    }),
 
   rpm: () =>
     request<RpmState>('/api/user/rpm'),
   purchaseRpm: (plan: string) =>
-    request<{ paymentId: string; invoiceUrl: string; amountUsd: number; rpm: number; label: string }>(
+    request<{ paymentId: string; orderId?: string; invoiceId?: string; invoiceUrl: string; amountUsd: number; rpm: number; label: string }>(
       '/api/user/rpm/purchase',
       { method: 'POST', body: JSON.stringify({ plan }) },
     ),
-  rpmPaymentStatus: (paymentId: string) =>
-    request<{ credited: boolean; status: string; rpm: RpmState }>(
-      `/api/user/rpm/payment-status?paymentId=${encodeURIComponent(paymentId)}`,
+  captureRpm: (paymentId: string, paypalOrderId?: string) =>
+    request<{ credited: boolean; already: boolean; status: string; rpm: RpmState }>(
+      '/api/user/rpm/capture',
+      { method: 'POST', body: JSON.stringify({ paymentId, paypalOrderId }) },
     ),
+  cancelRpm: (paymentId: string) =>
+    request<{ ok: boolean }>('/api/user/rpm/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ paymentId }),
+    }),
+  rpmPaymentStatus: (paymentId: string, token?: string) => {
+    const params = new URLSearchParams({ paymentId })
+    if (token) params.set('token', token)
+    return request<{ credited: boolean; status: string; confirming?: boolean; rpm: RpmState }>(
+      `/api/user/rpm/payment-status?${params.toString()}`,
+    )
+  },
 
-  subscriptionPaymentStatus: (paymentId: string) =>
-    request<SubscriptionPaymentStatus>(
-      `/api/user/subscriptions/payment-status?paymentId=${encodeURIComponent(paymentId)}`,
-    ),
+  subscriptionPaymentStatus: (paymentId: string, token?: string) => {
+    const params = new URLSearchParams({ paymentId })
+    if (token) params.set('token', token)
+    return request<SubscriptionPaymentStatus>(
+      `/api/user/subscriptions/payment-status?${params.toString()}`,
+    )
+  },
 
   telegramBonus: async () => ({
     enabled: false,
@@ -291,6 +330,7 @@ export type RpmState = {
   termLabel?: string | null
   supportUrl: string
   cryptoEnabled: boolean
+  paypalEnabled?: boolean
   grantRpm: number | null
   grantExpiresAt?: string | null
   plans: RpmPlan[]
@@ -361,6 +401,10 @@ export type BillingConfig = {
     target: string
     expiresAt: string
   } | null
+  paypal?: {
+    enabled: boolean
+    env: 'sandbox' | 'live'
+  }
   card?: {
     enabled: boolean
   }
@@ -497,6 +541,7 @@ export type SubscriptionsResponse = {
   offer?: SubscriptionOffer | null
   payMethods: string[]
   solanaEnabled: boolean
+  paypalEnabled?: boolean
   cardEnabled?: boolean
   history?: SubscriptionHistoryEntry[]
 }
@@ -520,18 +565,23 @@ export type SubscriptionQuote = {
 }
 
 export type SubscriptionPurchaseCreated = {
+  credited?: boolean
+  already?: boolean
   paymentId: string
-  orderId: string
+  orderId?: string
   planKey: string
   planLabel: string
-  days: number
-  kind: 'custom' | 'unlimited'
-  tokenLimit: number | null
+  days?: number
+  kind?: 'custom' | 'unlimited'
+  tokenLimit?: number | null
   amountUsd: number
   amountCents: number
   invoiceUrl?: string
   invoiceId?: string
   provider: string
+  extended?: boolean
+  subscription?: SubscriptionRecord | null
+  access?: SubscriptionAccess
 }
 
 export type SubscriptionPaymentStatus = {

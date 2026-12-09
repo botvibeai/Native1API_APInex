@@ -42,27 +42,29 @@ export function bonusLabel(target, percent, unit, amount) {
         : `${amount} hour${amount === 1 ? '' : 's'}`;
     return `+${percent}% (${targetName}) · ${window}`;
 }
-export function grantUserPromoBonus(input) {
+export async function grantUserPromoBonus(input) {
     const ms = bonusDurationMs(input.durationUnit, input.durationValue);
     const expiresAt = new Date(Date.now() + ms).toISOString();
     const createdAt = nowIso();
-    db.prepare(`INSERT INTO user_promo_bonuses
-      (user_id, promo_id, target, bonus_percent, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET
-       promo_id = excluded.promo_id,
-       target = excluded.target,
-       bonus_percent = excluded.bonus_percent,
-       expires_at = excluded.expires_at,
-       created_at = excluded.created_at`).run(input.userId, input.promoId, input.target, input.bonusPercent, expiresAt, createdAt);
+    await db
+        .prepare(`INSERT INTO user_promo_bonuses
+        (user_id, promo_id, target, bonus_percent, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         promo_id = excluded.promo_id,
+         target = excluded.target,
+         bonus_percent = excluded.bonus_percent,
+         expires_at = excluded.expires_at,
+         created_at = excluded.created_at`)
+        .run(input.userId, input.promoId, input.target, input.bonusPercent, expiresAt, createdAt);
     const label = bonusLabel(input.target, input.bonusPercent, input.durationUnit, input.durationValue);
     return { expiresAt, label };
 }
-export function getActivePromoBonus(userId) {
-    const row = db
+export async function getActivePromoBonus(userId) {
+    const row = (await db
         .prepare(`SELECT promo_id, target, bonus_percent, expires_at
        FROM user_promo_bonuses WHERE user_id = ?`)
-        .get(userId);
+        .get(userId));
     if (!row)
         return null;
     if (Date.parse(row.expires_at) <= Date.now())
@@ -82,8 +84,8 @@ export function getActivePromoBonus(userId) {
         label,
     };
 }
-export function getPromoBonusPct(userId, context) {
-    const active = getActivePromoBonus(userId);
+export async function getPromoBonusPct(userId, context) {
+    const active = await getActivePromoBonus(userId);
     if (!active)
         return 0;
     if (active.target === 'both' || active.target === context) {
@@ -91,11 +93,11 @@ export function getPromoBonusPct(userId, context) {
     }
     return 0;
 }
-export function applyCombinedTopupBonus(userId, baseTokens) {
-    const promoBonusPct = getPromoBonusPct(userId, 'topup');
+export async function applyCombinedTopupBonus(userId, baseTokens) {
+    const promoBonusPct = await getPromoBonusPct(userId, 'topup');
     const base = Math.max(0, Math.round(Number(baseTokens) || 0));
     const bonusTokens = base > 0 && promoBonusPct > 0 ? Math.round((base * promoBonusPct) / 100) : 0;
-    const activePromo = getActivePromoBonus(userId);
+    const activePromo = await getActivePromoBonus(userId);
     return {
         tokens: base + bonusTokens,
         bonusTokens,
@@ -105,11 +107,11 @@ export function applyCombinedTopupBonus(userId, baseTokens) {
         promoExpiresAt: activePromo?.expiresAt ?? null,
     };
 }
-export function applyCombinedSubscriptionBonus(userId, baseTokens) {
-    const promoBonusPct = getPromoBonusPct(userId, 'subscription');
+export async function applyCombinedSubscriptionBonus(userId, baseTokens) {
+    const promoBonusPct = await getPromoBonusPct(userId, 'subscription');
     const base = Math.max(0, Math.round(Number(baseTokens) || 0));
     const bonusTokens = base > 0 && promoBonusPct > 0 ? Math.round((base * promoBonusPct) / 100) : 0;
-    const activePromo = getActivePromoBonus(userId);
+    const activePromo = await getActivePromoBonus(userId);
     return {
         tokens: base + bonusTokens,
         bonusTokens,

@@ -11,13 +11,13 @@ process.env.DB_PATH = dbPath
 const { isEmailBlocked, blockEmail, BLOCKED_EMAIL_MESSAGE } = await import('../server/blockedEmails.ts')
 const { db } = await import('../server/db.ts')
 
-test('blocked emails reject case-insensitively', () => {
-  assert.equal(isEmailBlocked('dup@gmail.com'), false)
-  blockEmail('Dup@Gmail.com', 'test')
-  assert.equal(isEmailBlocked('dup@gmail.com'), true)
-  assert.equal(isEmailBlocked('DUP@GMAIL.COM'), true)
+test('blocked emails reject case-insensitively', async () => {
+  assert.equal(await isEmailBlocked('dup@gmail.com'), false)
+  await blockEmail('Dup@Gmail.com', 'test')
+  assert.equal(await isEmailBlocked('dup@gmail.com'), true)
+  assert.equal(await isEmailBlocked('DUP@GMAIL.COM'), true)
   assert.equal(BLOCKED_EMAIL_MESSAGE.length > 0, true)
-  const row = db.prepare(`SELECT email, reason FROM blocked_emails WHERE email = ?`).get('dup@gmail.com') as
+  const row = await db.prepare(`SELECT email, reason FROM blocked_emails WHERE email = ?`).get('dup@gmail.com') as
     | { email: string; reason: string }
     | undefined
   assert.equal(row?.email, 'dup@gmail.com')

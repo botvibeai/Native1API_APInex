@@ -23,27 +23,27 @@ const {
   getFreeTierAccess,
 } = await import('../server/subscriptions.ts')
 
-function seedUser(userId: string) {
+async function seedUser(userId: string) {
   const at = new Date().toISOString()
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at, telegram_verified_at)
      VALUES (?, ?, ?, 'free', 'active', 0, 0, 0, ?, ?)`,
   ).run(userId, userId, `${userId}@example.invalid`, at, at)
 }
 
-test('creates and redeems free_reset promo code, resetting daily usage to 0 while keeping free-tier limits', () => {
+test('creates and redeems free_reset promo code, resetting daily usage to 0 while keeping free-tier limits', async () => {
   const userId = 'user_free_tester'
-  seedUser(userId)
+  await seedUser(userId)
 
   // 1. User spends tokens (e.g. 500_000 out of daily limit)
-  consumeFreeTierTokens(userId, 500_000)
-  const usedBefore = getFreeTierAccess(userId)
+  await consumeFreeTierTokens(userId, 500_000)
+  const usedBefore = await getFreeTierAccess(userId)
   assert.equal(usedBefore.mode, 'free')
   assert.equal(usedBefore.used, 500_000)
-  assert.equal(getActiveSubscription(userId), null)
+  assert.equal(await getActiveSubscription(userId), null)
 
   // 2. Admin creates a free_reset promo code
-  const promo = createPromoCode({
+  const promo = await createPromoCode({
     code: 'RESETFREE100',
     type: 'free_reset',
     maxUses: 5,
@@ -57,7 +57,7 @@ test('creates and redeems free_reset promo code, resetting daily usage to 0 whil
   assert.equal(promo.reward_cents, 0)
 
   // 3. User redeems the promo code
-  const result = redeemPromoCode({
+  const result = await redeemPromoCode({
     userId,
     code: 'RESETFREE100',
   })
@@ -66,65 +66,67 @@ test('creates and redeems free_reset promo code, resetting daily usage to 0 whil
   assert.equal(result.code, 'RESETFREE100')
 
   // 4. Verify user free allowance is reset to 0 used
-  const accessAfter = getFreeTierAccess(userId)
+  const accessAfter = await getFreeTierAccess(userId)
   assert.equal(accessAfter.mode, 'free')
   assert.equal(accessAfter.used, 0)
   assert.equal(accessAfter.remaining, accessAfter.limit)
   assert.equal(accessAfter.allowed, true)
 
   // 5. Verify NO subscription was created (RPM and models remain free-tier)
-  assert.equal(getActiveSubscription(userId), null)
+  assert.equal(await getActiveSubscription(userId), null)
 })
 
-test('free_reset works even when user spent only 1 token', () => {
+test('free_reset works even when user spent only 1 token', async () => {
   const userId = 'user_single_token'
-  seedUser(userId)
+  await seedUser(userId)
 
-  consumeFreeTierTokens(userId, 1)
-  assert.equal(getFreeTierAccess(userId).used, 1)
+  await consumeFreeTierTokens(userId, 1)
+  assert.equal((await getFreeTierAccess(userId)).used, 1)
 
-  createPromoCode({
+  await createPromoCode({
     code: 'RESET1TOKEN',
     type: 'free_reset',
     maxUses: 1,
     expiresAt: null,
+    note: '',
     createdBy: 'admin@example.com',
   })
 
-  redeemPromoCode({
+  await redeemPromoCode({
     userId,
     code: 'RESET1TOKEN',
   })
 
-  const access = getFreeTierAccess(userId)
+  const access = await getFreeTierAccess(userId)
   assert.equal(access.used, 0)
-  assert.equal(getActiveSubscription(userId), null)
+  assert.equal(await getActiveSubscription(userId), null)
 })
 
-test('cannot redeem free_reset promo while subscription is active, but can redeem once it expires', () => {
+test('cannot redeem free_reset promo while subscription is active, but can redeem once it expires', async () => {
   const userId = 'user_with_sub'
-  seedUser(userId)
+  await seedUser(userId)
 
   // User has an active subscription
-  activateSubscription({
+  await activateSubscription({
     userId,
     planKey: 'day1',
     source: 'admin',
   })
-  assert.ok(getActiveSubscription(userId))
+  assert.ok(await getActiveSubscription(userId))
 
-  createPromoCode({
+  await createPromoCode({
     code: 'RESETWITHACTIVE',
     type: 'free_reset',
     maxUses: 1,
     expiresAt: null,
+    note: '',
     createdBy: 'admin@example.com',
   })
 
   // 1. Attempting to redeem fails because subscription is active
-  assert.throws(
-    () => {
-      redeemPromoCode({
+  await assert.rejects(
+    async () => {
+      await redeemPromoCode({
         userId,
         code: 'RESETWITHACTIVE',
       })
@@ -133,19 +135,19 @@ test('cannot redeem free_reset promo while subscription is active, but can redee
   )
 
   // 2. Code usage count was NOT consumed
-  const promoRow = db.prepare('SELECT used_count FROM promo_codes WHERE code = ?').get('RESETWITHACTIVE') as { used_count: number }
+  const promoRow = await db.prepare('SELECT used_count FROM promo_codes WHERE code = ?').get('RESETWITHACTIVE') as { used_count: number }
   assert.equal(promoRow.used_count, 0)
 
   // 3. User expires their subscription
-  db.prepare(`UPDATE user_subscriptions SET expires_at = '2000-01-01T00:00:00.000Z' WHERE user_id = ?`).run(userId)
-  assert.equal(getActiveSubscription(userId), null)
+  await db.prepare(`UPDATE user_subscriptions SET expires_at = '2000-01-01T00:00:00.000Z' WHERE user_id = ?`).run(userId)
+  assert.equal(await getActiveSubscription(userId), null)
 
   // User spends some free tokens
-  consumeFreeTierTokens(userId, 300_000)
-  assert.equal(getFreeTierAccess(userId).used, 300_000)
+  await consumeFreeTierTokens(userId, 300_000)
+  assert.equal((await getFreeTierAccess(userId)).used, 300_000)
 
   // 4. Now that subscription has ended, the promo can be redeemed!
-  const result = redeemPromoCode({
+  const result = await redeemPromoCode({
     userId,
     code: 'RESETWITHACTIVE',
   })
@@ -153,5 +155,5 @@ test('cannot redeem free_reset promo while subscription is active, but can redee
   assert.equal(result.type, 'free_reset')
 
   // Daily free credits reset to 0
-  assert.equal(getFreeTierAccess(userId).used, 0)
+  assert.equal((await getFreeTierAccess(userId)).used, 0)
 })

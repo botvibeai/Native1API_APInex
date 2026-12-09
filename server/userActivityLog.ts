@@ -126,15 +126,15 @@ function stamp(iso: string) {
   return iso.replace(/[:.]/g, '-').replace(/Z$/, 'Z')
 }
 
-function userIdentity(userId: string | null | undefined) {
+async function userIdentity(userId: string | null | undefined) {
   if (!userId) return { userId: null, email: null, wallet: null, domain: null, displayId: null }
   try {
-    const row = db
+    const row = (await db
       .prepare(
         `SELECT display_id, email
          FROM users WHERE id = ?`,
       )
-      .get(userId) as
+      .get(userId)) as
       | {
           display_id: number | null
           email: string | null
@@ -166,7 +166,7 @@ export type ActivityAction =
 /**
  * Append one NDJSON activity line. Failures never break product flows.
  */
-export function logUserActivity(input: {
+export async function logUserActivity(input: {
   action: ActivityAction
   userId?: string | null
   target?: string | null
@@ -175,7 +175,7 @@ export function logUserActivity(input: {
   try {
     ensureDir()
     const when = nowIso()
-    const identity = userIdentity(input.userId)
+    const identity = await userIdentity(input.userId)
     const line =
       JSON.stringify({
         at: when,

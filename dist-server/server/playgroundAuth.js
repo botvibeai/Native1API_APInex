@@ -22,34 +22,38 @@ export function stripPlaygroundTools(body) {
         return [row];
     });
 }
-export function ensurePlaygroundKey(userId) {
-    const existing = db
+export async function ensurePlaygroundKey(userId) {
+    const existing = (await db
         .prepare(`SELECT id FROM api_keys WHERE user_id = ? AND name = ?`)
-        .get(userId, PLAYGROUND_KEY_NAME);
+        .get(userId, PLAYGROUND_KEY_NAME));
     if (existing) {
-        db.prepare(`UPDATE api_keys SET status = 'active', spend_limit_tokens = NULL WHERE id = ?`).run(existing.id);
+        await db
+            .prepare(`UPDATE api_keys SET status = 'active', spend_limit_tokens = NULL WHERE id = ?`)
+            .run(existing.id);
         return existing.id;
     }
     const keyId = id('key');
     const secret = `sk-${randomBytes(32).toString('hex')}`;
     const secretHash = createHash('sha256').update(secret).digest('hex');
     const prefix = `${secret.slice(0, 12)}…${secret.slice(-4)}`;
-    db.prepare(`INSERT INTO api_keys
-      (id, user_id, name, prefix, secret_hash, secret, spend_limit_tokens, spent_tokens, status, created_at, last_used_at)
-     VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'active', ?, NULL)`).run(keyId, userId, PLAYGROUND_KEY_NAME, prefix, secretHash, nowIso());
+    await db
+        .prepare(`INSERT INTO api_keys
+        (id, user_id, name, prefix, secret_hash, secret, spend_limit_tokens, spent_tokens, status, created_at, last_used_at)
+       VALUES (?, ?, ?, ?, ?, NULL, NULL, 0, 'active', ?, NULL)`)
+        .run(keyId, userId, PLAYGROUND_KEY_NAME, prefix, secretHash, nowIso());
     return keyId;
 }
-export function playgroundSessionUser(request) {
-    const session = getCustomerSessionUser(request);
+export async function playgroundSessionUser(request) {
+    const session = await getCustomerSessionUser(request);
     if (!session)
         return null;
-    const user = db
+    const user = (await db
         .prepare(`SELECT id, balance_tokens, COALESCE(reserved_tokens, 0) AS reserved_tokens, status, requests
        FROM users WHERE id = ?`)
-        .get(session.id);
+        .get(session.id));
     if (!user || user.status !== 'active')
         return null;
-    const keyId = ensurePlaygroundKey(user.id);
+    const keyId = await ensurePlaygroundKey(user.id);
     return {
         key: {
             id: keyId,

@@ -98,16 +98,16 @@ export function estimateMarkdownTokens(markdown) {
     const wordEstimate = Math.ceil((markdown.trim().split(/\s+/).filter(Boolean).length || 1) * 1.35);
     return Math.max(1, Math.round((charsEstimate + wordEstimate) / 2));
 }
-function listActiveModels() {
+async function listActiveModels() {
     try {
-        const rows = db
+        const rows = (await db
             .prepare(`SELECT id, provider, name, context_window,
                 COALESCE(input_price_micros, 0) AS input_price_micros,
                 COALESCE(output_price_micros, 0) AS output_price_micros
          FROM model_catalog
          WHERE status = 'active'
          ORDER BY COALESCE(sort_order, 0) ASC, name ASC`)
-            .all();
+            .all());
         return rows.map((row) => {
             const provider = normalizeProviderName(row.provider);
             const isFree = row.provider.trim().toLowerCase() === 'free' || row.id.startsWith('free/');
@@ -166,7 +166,7 @@ function wrapFrontmatter(title, description, canonicalUrl, body) {
         '',
     ].join('\n');
 }
-export function renderRouteMarkdown(rawUrl) {
+export async function renderRouteMarkdown(rawUrl) {
     const brand = publicBrand();
     const pathname = normalizePathname(rawUrl);
     const canonicalRoute = pathname === '/developers'
@@ -180,7 +180,7 @@ export function renderRouteMarkdown(rawUrl) {
     const siteUrl = brand.siteUrl;
     let body = '';
     if (canonicalRoute === '/') {
-        const models = listActiveModels();
+        const models = await listActiveModels();
         const samplePaid = models.filter((m) => !m.isFree).slice(0, 8);
         const sampleFree = models.filter((m) => m.isFree).slice(0, 4);
         body = [
@@ -234,7 +234,7 @@ export function renderRouteMarkdown(rawUrl) {
         ].join('\n');
     }
     else if (canonicalRoute === '/models') {
-        const models = listActiveModels();
+        const models = await listActiveModels();
         body = [
             `# ${brand.name} Model Catalog`,
             '',
@@ -250,10 +250,12 @@ export function renderRouteMarkdown(rawUrl) {
         ].join('\n');
     }
     else if (canonicalRoute === '/pricing') {
-        const subs = getSubscriptionSettings();
+        const [subs, models, rpmPlans] = await Promise.all([
+            getSubscriptionSettings(),
+            listActiveModels(),
+            publicRpmPlans(),
+        ]);
         const plans = subs.plans.filter((p) => p.enabled);
-        const models = listActiveModels();
-        const rpmPlans = publicRpmPlans();
         body = [
             `# ${brand.name} Pricing & USD Plans`,
             '',
@@ -281,7 +283,7 @@ export function renderRouteMarkdown(rawUrl) {
         ].join('\n');
     }
     else if (canonicalRoute === '/status') {
-        const uptime = buildModelUptime();
+        const uptime = await buildModelUptime();
         const degraded = uptime.models.some((m) => m.state === 'outage' || m.state === 'partial' || m.state === 'degraded');
         const overallStatus = degraded ? 'degraded' : 'operational';
         body = [
@@ -395,7 +397,7 @@ export function renderRouteMarkdown(rawUrl) {
         ].join('\n');
     }
     else if (canonicalRoute === '/docs/models') {
-        const models = listActiveModels();
+        const models = await listActiveModels();
         body = [
             `# Model Discovery & Protocol Routing — ${brand.name}`,
             '',

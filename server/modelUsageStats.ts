@@ -52,7 +52,7 @@ type RawModelRow = {
  * `token_weight` is joined from the catalog when the model still exists; deleted
  * models keep their historical rows and are reported as unknown weight.
  */
-function queryModelRows(window: ModelUsageWindow, now = new Date()): RawModelRow[] {
+async function queryModelRows(window: ModelUsageWindow, now = new Date()): Promise<RawModelRow[]> {
   const since = windowSince(window, now)
   const params: unknown[] = []
   let where = `e.model_id IS NOT NULL AND e.model_id != ''`
@@ -60,7 +60,7 @@ function queryModelRows(window: ModelUsageWindow, now = new Date()): RawModelRow
     where += ` AND e.created_at >= ?`
     params.push(since)
   }
-  return db
+  return (await db
     .prepare(
       `SELECT e.model_id,
               e.provider,
@@ -80,11 +80,11 @@ function queryModelRows(window: ModelUsageWindow, now = new Date()): RawModelRow
        GROUP BY e.model_id, e.provider
        ORDER BY requests DESC`,
     )
-    .all(...params) as RawModelRow[]
+    .all(...params)) as RawModelRow[]
 }
 
 /** Median latency per model — resistant to the multi-minute outliers streams produce. */
-function queryMedianLatency(window: ModelUsageWindow, now = new Date()) {
+async function queryMedianLatency(window: ModelUsageWindow, now = new Date()) {
   const since = windowSince(window, now)
   const params: unknown[] = []
   let where = `status = 'ok' AND model_id IS NOT NULL AND model_id != '' AND latency_ms > 0`
@@ -92,7 +92,7 @@ function queryMedianLatency(window: ModelUsageWindow, now = new Date()) {
     where += ` AND created_at >= ?`
     params.push(since)
   }
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT model_id, ROUND(AVG(latency_ms)) AS median_latency_ms
        FROM (
@@ -101,10 +101,10 @@ function queryMedianLatency(window: ModelUsageWindow, now = new Date()) {
          WHERE ${where}
          ORDER BY created_at DESC
          LIMIT 20000
-       )
+       ) AS recent_rows
        GROUP BY model_id`,
     )
-    .all(...params) as Array<{ model_id: string; median_latency_ms: number | null }>
+    .all(...params)) as Array<{ model_id: string; median_latency_ms: number | null }>
   return new Map(rows.map((row) => [row.model_id, Math.round(Number(row.median_latency_ms) || 0)]))
 }
 
@@ -118,8 +118,8 @@ export type CatalogInfo = {
   outputPriceMicros: number
 }
 
-function catalogInfo() {
-  const rows = db
+async function catalogInfo() {
+  const rows = (await db
     .prepare(
       `SELECT id, provider, name, status, COALESCE(token_weight, 1) AS token_weight,
               COALESCE(upstream_provider, 'apinex') AS upstream_provider,
@@ -127,7 +127,7 @@ function catalogInfo() {
               COALESCE(output_price_micros, 0) AS output_price_micros
        FROM model_catalog`,
     )
-    .all() as Array<{
+    .all()) as Array<{
     id: string
     provider: string
     name: string
@@ -197,10 +197,12 @@ export function classify(modelId: string, provider: string, info?: CatalogInfo):
   return modelId.toLowerCase().startsWith('free/') ? 'free' : 'paid'
 }
 
-function buildRows(window: ModelUsageWindow, now = new Date()): ModelUsageRow[] {
-  const raw = queryModelRows(window, now)
-  const medians = queryMedianLatency(window, now)
-  const catalog = catalogInfo()
+async function buildRows(window: ModelUsageWindow, now = new Date()): Promise<ModelUsageRow[]> {
+  const [raw, medians, catalog] = await Promise.all([
+    queryModelRows(window, now),
+    queryMedianLatency(window, now),
+    catalogInfo(),
+  ])
   const totalRequests = raw.reduce((sum, row) => sum + Number(row.requests || 0), 0)
 
   return raw.map((row) => {
@@ -271,9 +273,9 @@ function summarize(rows: ModelUsageRow[]) {
 }
 
 /** Daily request counts split by tier so the chart shows free vs paid demand. */
-function dailySeries(window: ModelUsageWindow, now = new Date()) {
+async function dailySeries(window: ModelUsageWindow, now = new Date()) {
   const since = windowSince(window, now) ?? isoAgo(30 * DAY_MS, now)
-  const rows = db
+  const rows = (await db
     .prepare(
       `SELECT substr(e.created_at, 1, 10) AS day,
               e.model_id,
@@ -285,7 +287,7 @@ function dailySeries(window: ModelUsageWindow, now = new Date()) {
        GROUP BY day, e.model_id
        ORDER BY day ASC`,
     )
-    .all(since) as Array<{
+    .all(since)) as Array<{
     day: string
     model_id: string
     requests: number
@@ -293,7 +295,7 @@ function dailySeries(window: ModelUsageWindow, now = new Date()) {
     cost_tokens: number
   }>
 
-  const catalog = catalogInfo()
+  const catalog = await catalogInfo()
   const byDay = new Map<
     string,
     { day: string; requests: number; free: number; paid: number; tool: number; errors: number; costTokens: number }
@@ -329,7 +331,7 @@ function dailySeries(window: ModelUsageWindow, now = new Date()) {
 }
 
 /** Heaviest consumers in the window, so abuse and cost spikes are attributable. */
-function topUsers(window: ModelUsageWindow, now = new Date(), limit = 25) {
+async function topUsers(window: ModelUsageWindow, now = new Date(), limit = 25) {
   const since = windowSince(window, now)
   const params: unknown[] = []
   let where = `e.model_id IS NOT NULL AND e.model_id != ''`
@@ -338,7 +340,7 @@ function topUsers(window: ModelUsageWindow, now = new Date(), limit = 25) {
     params.push(since)
   }
   params.push(limit)
-  const rows = db
+  const rows = (await db
     .prepare(
       `WITH top AS (
          SELECT e.user_id,
@@ -363,7 +365,7 @@ function topUsers(window: ModelUsageWindow, now = new Date(), limit = 25) {
        JOIN users u ON u.id = top.user_id
        ORDER BY top.requests DESC`,
     )
-    .all(...params) as Array<Record<string, unknown>>
+    .all(...params)) as Array<Record<string, unknown>>
 
   return rows.map((row) => ({
     ...row,
@@ -379,7 +381,7 @@ const statsCache = new Map<string, { expiresAt: number; data: any }>()
  * derived from `usage_events`, the same table the gateway writes on every call,
  * so free and paid routes are covered without extra bookkeeping.
  */
-export function buildModelUsageStats(input: { window?: string } = {}) {
+export async function buildModelUsageStats(input: { window?: string } = {}) {
   const window = resolveModelUsageWindow(input.window)
   const now = new Date()
   const cached = statsCache.get(window)
@@ -387,7 +389,11 @@ export function buildModelUsageStats(input: { window?: string } = {}) {
     return cached.data
   }
 
-  const rows = buildRows(window, now)
+  const [rows, daily, top] = await Promise.all([
+    buildRows(window, now),
+    dailySeries(window, now),
+    topUsers(window, now),
+  ])
   const free = rows.filter((row) => row.kind === 'free')
   const paid = rows.filter((row) => row.kind === 'paid')
   const tools = rows.filter((row) => row.kind === 'tool')
@@ -402,8 +408,8 @@ export function buildModelUsageStats(input: { window?: string } = {}) {
       tools: summarize(tools),
     },
     models: rows,
-    daily: dailySeries(window, now),
-    topUsers: topUsers(window, now),
+    daily,
+    topUsers: top,
   }
 
   statsCache.set(window, { expiresAt: now.getTime() + STATS_CACHE_TTL_MS, data: result })

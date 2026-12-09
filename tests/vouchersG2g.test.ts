@@ -20,9 +20,9 @@ const {
   VOUCHER_ALPHABET,
 } = await import('../server/promo.ts')
 
-function seedUser(userId: string, email: string) {
+async function seedUser(userId: string, email: string) {
   const at = new Date().toISOString()
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
      VALUES (?, ?, ?, 'free', 'active', 0, 0, 0, ?)`,
   ).run(userId, userId, email, at)
@@ -50,11 +50,11 @@ test('normalizePromoCode normalizes lowercase, spaces, and unhyphenated 16-char 
   assert.equal(normalizePromoCode('  K8P3-7K9A-M4X2-9W2P  '), 'K8P3-7K9A-M4X2-9W2P')
 })
 
-test('atomic voucher redemption credits user balance and records audit log without collecting IP', () => {
-  seedUser('buyer_user_1', 'buyer1@g2g.invalid')
+test('atomic voucher redemption credits user balance and records audit log without collecting IP', async () => {
+  await seedUser('buyer_user_1', 'buyer1@g2g.invalid')
   const voucherCode = generatePromoCodeLocal()
 
-  const promo = createPromoCode({
+  const promo = await createPromoCode({
     code: voucherCode,
     type: 'balance',
     rewardUsd: 5.0,
@@ -66,7 +66,7 @@ test('atomic voucher redemption credits user balance and records audit log witho
   assert.equal(promo.code, voucherCode)
   assert.equal(promo.status, 'active')
 
-  const res = redeemPromoCode({
+  const res = await redeemPromoCode({
     userId: 'buyer_user_1',
     code: voucherCode.toLowerCase(),
   })
@@ -77,7 +77,7 @@ test('atomic voucher redemption credits user balance and records audit log witho
   assert.match(res.redeemedAt, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC$/)
 
   // Verify DB state
-  const row = db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(promo.id) as Record<string, unknown>
+  const row = (await db.prepare('SELECT * FROM promo_codes WHERE id = ?').get(promo.id)) as Record<string, unknown>
   assert.equal(row.status, 'redeemed')
   assert.equal(row.used_count, 1)
   assert.equal(row.redeemed_at, res.redeemedAt)
@@ -85,18 +85,18 @@ test('atomic voucher redemption credits user balance and records audit log witho
   assert.equal(row.redeemed_ip, undefined)
 
   // Verify redemption log
-  const redRow = db.prepare('SELECT * FROM promo_redemptions WHERE promo_id = ?').get(promo.id) as Record<string, unknown>
+  const redRow = (await db.prepare('SELECT * FROM promo_redemptions WHERE promo_id = ?').get(promo.id)) as Record<string, unknown>
   assert.equal(redRow.user_id, 'buyer_user_1')
   assert.equal(redRow.tokens, 5_000_000)
   assert.equal(redRow.usd_cents, 500)
   assert.equal(redRow.ip, undefined)
 
   // Verify user balance credited
-  const user = db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get('buyer_user_1') as { balance_tokens: number }
+  const user = (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get('buyer_user_1')) as { balance_tokens: number }
   assert.equal(user.balance_tokens, 5_000_000)
 
   // Verify audit log
-  const audit = db.prepare("SELECT * FROM audit_logs WHERE action = 'voucher.redeemed' AND target = ?").get(promo.id) as Record<string, unknown>
+  const audit = (await db.prepare("SELECT * FROM audit_logs WHERE action = 'voucher.redeemed' AND target = ?").get(promo.id)) as Record<string, unknown>
   assert.ok(audit)
   const meta = JSON.parse(audit.metadata_json as string)
   assert.equal(meta.code, voucherCode)
@@ -106,11 +106,11 @@ test('atomic voucher redemption credits user balance and records audit log witho
   assert.equal(meta.userEmail, 'buyer1@g2g.invalid')
 })
 
-test('atomic protection prevents duplicate voucher redemption', () => {
-  seedUser('buyer_user_2', 'buyer2@g2g.invalid')
+test('atomic protection prevents duplicate voucher redemption', async () => {
+  await seedUser('buyer_user_2', 'buyer2@g2g.invalid')
   const voucherCode = generatePromoCodeLocal()
 
-  createPromoCode({
+  await createPromoCode({
     code: voucherCode,
     type: 'balance',
     rewardUsd: 10.0,
@@ -121,16 +121,16 @@ test('atomic protection prevents duplicate voucher redemption', () => {
   })
 
   // First redemption succeeds
-  const first = redeemPromoCode({
+  const first = await redeemPromoCode({
     userId: 'buyer_user_2',
     code: voucherCode,
   })
   assert.equal(first.ok, true)
 
   // Second redemption must fail (usage limit reached / already redeemed)
-  assert.throws(
-    () => {
-      redeemPromoCode({
+  await assert.rejects(
+    async () => {
+      await redeemPromoCode({
         userId: 'buyer_user_2',
         code: voucherCode,
       })
@@ -139,10 +139,10 @@ test('atomic protection prevents duplicate voucher redemption', () => {
   )
 
   // A different user trying to redeem the same code also fails
-  seedUser('buyer_user_3', 'buyer3@g2g.invalid')
-  assert.throws(
-    () => {
-      redeemPromoCode({
+  await seedUser('buyer_user_3', 'buyer3@g2g.invalid')
+  await assert.rejects(
+    async () => {
+      await redeemPromoCode({
         userId: 'buyer_user_3',
         code: voucherCode,
       })
@@ -151,7 +151,7 @@ test('atomic protection prevents duplicate voucher redemption', () => {
   )
 
   // Balance of user 3 was NOT credited
-  const user3 = db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get('buyer_user_3') as { balance_tokens: number }
+  const user3 = (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get('buyer_user_3')) as { balance_tokens: number }
   assert.equal(user3.balance_tokens, 0)
 })
 

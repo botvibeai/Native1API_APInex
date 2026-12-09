@@ -58,7 +58,7 @@ test('Accept header parser obeys RFC 9110 quality weights and HTML defaults', ()
   assert.equal(prefersMarkdown(undefined), false)
 })
 
-test('public routes render valid Markdown with frontmatter and token estimates', () => {
+test('public routes render valid Markdown with frontmatter and token estimates', async () => {
   for (const route of [
     '/',
     '/pricing',
@@ -73,7 +73,7 @@ test('public routes render valid Markdown with frontmatter and token estimates',
     '/privacy',
   ]) {
     assert.equal(isPublicMarkdownRoute(route), true, `Expected ${route} to be negotiable`)
-    const { markdown, tokens } = renderRouteMarkdown(route)
+    const { markdown, tokens } = await renderRouteMarkdown(route)
     assert.ok(markdown.startsWith('---\n'), `Expected YAML frontmatter on ${route}`)
     assert.ok(markdown.includes(`content_signal: "${CONTENT_SIGNAL_HEADER}"`))
     assert.ok(markdown.includes('# '), `Expected markdown H1 on ${route}`)

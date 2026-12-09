@@ -9,7 +9,7 @@ type JobKind = 'overview' | 'models'
 
 type JobResult = {
   overview: Awaited<ReturnType<typeof buildAdminStatistics>>
-  models: ReturnType<typeof buildModelUsageStats>
+  models: Awaited<ReturnType<typeof buildModelUsageStats>>
 }
 
 const FRESH_MS = 60_000

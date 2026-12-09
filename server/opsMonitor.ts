@@ -35,12 +35,13 @@ async function checkLocalHealth() {
   }
 }
 
-function checkProviderPools() {
+async function checkProviderPools() {
   const now = Date.now()
   // Don't spam more than once / 10 min for pool exhaustion.
   if (now - lastPoolAlertAt < 10 * 60_000) return
   const critical = ['apinex'] as const
-  const empty = critical.filter((provider) => pickProviderSecrets(provider).length === 0)
+  const counts = await Promise.all(critical.map(async (provider) => (await pickProviderSecrets(provider)).length))
+  const empty = critical.filter((_, idx) => counts[idx] === 0)
   if (empty.length === 0) return
   lastPoolAlertAt = now
   console.warn(`[ops-monitor] Critical provider pool empty: ${empty.join(', ')}`)
@@ -50,11 +51,11 @@ export function startOpsMonitor() {
   if (timer) return
   setTimeout(() => {
     void checkLocalHealth()
-    checkProviderPools()
+    void checkProviderPools()
   }, 15_000).unref?.()
   timer = setInterval(() => {
     void checkLocalHealth()
-    checkProviderPools()
+    void checkProviderPools()
   }, CHECK_EVERY_MS)
   timer.unref?.()
 }

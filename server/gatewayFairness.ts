@@ -35,19 +35,24 @@ function clampRpm(value: unknown, fallback: number) {
   return Math.min(MAX_RPM, Math.max(MIN_RPM, n))
 }
 
-export function getGatewayFairnessSettings(): GatewayFairnessSettings {
+export async function getGatewayFairnessSettings(): Promise<GatewayFairnessSettings> {
   return {
-    rpmFree: clampRpm(getSetting('gateway_rpm_free', String(DEFAULT_FAIRNESS.rpmFree)), DEFAULT_FAIRNESS.rpmFree),
+    rpmFree: clampRpm(
+      await getSetting('gateway_rpm_free', String(DEFAULT_FAIRNESS.rpmFree)),
+      DEFAULT_FAIRNESS.rpmFree,
+    ),
     rpmSubscription: clampRpm(
-      getSetting('gateway_rpm_subscription', String(DEFAULT_FAIRNESS.rpmSubscription)),
+      await getSetting('gateway_rpm_subscription', String(DEFAULT_FAIRNESS.rpmSubscription)),
       DEFAULT_FAIRNESS.rpmSubscription,
     ),
-    subscriberPriority: getSetting('gateway_subscriber_priority', '1') === '1',
+    subscriberPriority: (await getSetting('gateway_subscriber_priority', '1')) === '1',
   }
 }
 
-export function setGatewayFairnessSettings(input: Partial<GatewayFairnessSettings>): GatewayFairnessSettings {
-  const current = getGatewayFairnessSettings()
+export async function setGatewayFairnessSettings(
+  input: Partial<GatewayFairnessSettings>,
+): Promise<GatewayFairnessSettings> {
+  const current = await getGatewayFairnessSettings()
   const next: GatewayFairnessSettings = {
     rpmFree: input.rpmFree !== undefined ? clampRpm(input.rpmFree, current.rpmFree) : current.rpmFree,
     rpmSubscription:
@@ -59,8 +64,8 @@ export function setGatewayFairnessSettings(input: Partial<GatewayFairnessSetting
   }
   // Subscription RPM must never be lower than the free tier limit.
   next.rpmSubscription = Math.max(next.rpmSubscription, next.rpmFree)
-  setSetting('gateway_rpm_free', String(next.rpmFree))
-  setSetting('gateway_rpm_subscription', String(next.rpmSubscription))
-  setSetting('gateway_subscriber_priority', next.subscriberPriority ? '1' : '0')
+  await setSetting('gateway_rpm_free', String(next.rpmFree))
+  await setSetting('gateway_rpm_subscription', String(next.rpmSubscription))
+  await setSetting('gateway_subscriber_priority', next.subscriberPriority ? '1' : '0')
   return next
 }

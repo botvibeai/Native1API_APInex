@@ -52,6 +52,7 @@ import {
   getFreeTierAccess,
   getSubscriptionHistory,
   getSubscriptionSettings,
+  purchaseSubscriptionWithBalance,
   revokeActiveSubscription,
   updateSubscriptionSettings,
 } from './subscriptions.js'
@@ -64,6 +65,21 @@ import {
   subscriptionSolanaPayConfigured,
   verifyAndCreditSubscriptionPayment,
 } from './subscriptionPayments.js'
+import {
+  cancelUnpaidPayPalOrder,
+  captureAndCreditRpm,
+  captureAndCreditSubscription,
+  captureAndCreditTopup,
+  createPayPalRpmPurchase,
+  createPayPalSubscriptionPurchase,
+  createPayPalTopup,
+  isPayPalConfigured,
+  paypalEnv,
+  processPayPalWebhookEvent,
+  resolvePayPalReturnOrigin,
+  verifyPayPalWebhookSignature,
+} from './paypal.js'
+import { InsufficientBalanceError } from './wallet.js'
 import { isSubscriptionPlanKey, nextUtcResetIso } from '../shared/subscriptions.js'
 import {
   adminRpmUser,
@@ -219,8 +235,8 @@ function extractApiSecretFromRequest(request: FastifyRequest) {
   return null
 }
 
-function resolveCustomerOrApiKeyUser(request: FastifyRequest) {
-  const customer = getCustomerSessionUser(request)
+async function resolveCustomerOrApiKeyUser(request: FastifyRequest) {
+  const customer = await getCustomerSessionUser(request)
   if (customer) {
     if (customer.status !== 'active') return null
     return customer.id
@@ -228,22 +244,22 @@ function resolveCustomerOrApiKeyUser(request: FastifyRequest) {
 
   const secret = extractApiSecretFromRequest(request)
   if (secret) {
-    const row = db
+    const row = (await db
       .prepare(`
         SELECT k.user_id, k.status AS key_status, u.status AS user_status
         FROM api_keys k
         JOIN users u ON u.id = k.user_id
         WHERE k.secret_hash = ?
       `)
-      .get(hashApiKey(secret)) as { user_id: string; key_status: string; user_status: string } | undefined
+      .get(hashApiKey(secret))) as { user_id: string; key_status: string; user_status: string } | undefined
     if (row && row.key_status === 'active' && row.user_status === 'active') return row.user_id
   }
   return null
 }
 
-function requireAuth(request: FastifyRequest, reply: FastifyReply) {
+async function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   if (!requireAdminHost(request, reply)) return null
-  const user = getSessionUser(request) ?? devAdminAccessTokenUser(request)
+  const user = (await getSessionUser(request)) ?? devAdminAccessTokenUser(request)
   if (!user) {
     reply.code(401).send({ error: 'Unauthorized' })
     return null
@@ -251,8 +267,8 @@ function requireAuth(request: FastifyRequest, reply: FastifyReply) {
   return user
 }
 
-function requireCustomer(request: FastifyRequest, reply: FastifyReply) {
-  const user = getCustomerSessionUser(request)
+async function requireCustomer(request: FastifyRequest, reply: FastifyReply) {
+  const user = await getCustomerSessionUser(request)
   if (!user) {
     reply.code(401).send({ error: 'Unauthorized' })
     return null
@@ -278,7 +294,7 @@ function safeParseTags(raw: unknown): string[] {
   }
 }
 
-function publicUser(user: {
+async function publicUser(user: {
   id: string
   email: string
   name: string
@@ -297,17 +313,17 @@ function publicUser(user: {
     loginEmail: user.email.includes('@') ? user.email : null,
     hasPassword: Boolean(user.passwordHash),
     googleLinked: Boolean(user.googleSub),
-    level: getAccountLevel(user.id),
+    level: await getAccountLevel(user.id),
   }
 }
 
-function loadPublicUserById(userId: string) {
-  const row = db
+async function loadPublicUserById(userId: string) {
+  const row = (await db
     .prepare(
       `SELECT id, name, email, status, balance_tokens, password_hash, google_sub
        FROM users WHERE id = ?`,
     )
-    .get(userId) as
+    .get(userId)) as
     | {
         id: string
         name: string
@@ -330,13 +346,14 @@ function loadPublicUserById(userId: string) {
   })
 }
 
-function resolveAdminRecipient(
+async function resolveAdminRecipient(
   recipientRaw: string,
-):
+): Promise<
   | { ok: true; userId: string }
-  | { ok: false; status: 404 | 409; error: string } {
+  | { ok: false; status: 404 | 409; error: string }
+> {
   const emailCandidate = recipientRaw.toLowerCase()
-  const matches = db
+  const matches = (await db
     .prepare(
       `SELECT id FROM users
        WHERE lower(email) = ?
@@ -346,7 +363,7 @@ function resolveAdminRecipient(
     .all(
       emailCandidate,
       recipientRaw,
-    ) as Array<{ id: string }>
+    )) as Array<{ id: string }>
 
   if (matches.length === 0) {
     return { ok: false, status: 404, error: 'User not found for that email or ID' }
@@ -420,20 +437,24 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get('/api/public/links', async () => getSiteLinks())
 
   app.get('/api/public/rate-limits', async () => {
-    const plans = publicRpmPlans()
+    const [plans, links, fairness] = await Promise.all([
+      publicRpmPlans(),
+      getSiteLinks(),
+      getGatewayFairnessSettings(),
+    ])
     const free = plans.find((plan) => plan.key === 'free')
     const paid = plans.filter((plan) => plan.key === 'standard' || plan.key === 'high')
     return {
       plans,
-      supportUrl: getSiteLinks().telegramSupport,
+      supportUrl: links.telegramSupport,
       rpmFree: free?.rpm ?? 5,
       rpmSubscription: paid[0]?.rpm ?? 30,
-      subscriberPriority: getGatewayFairnessSettings().subscriberPriority,
+      subscriberPriority: fairness.subscriberPriority,
     }
   })
 
   app.get('/api/public/levels', async () => {
-    const levels = getLevelSettings()
+    const levels = await getLevelSettings()
     return {
       levels,
       totalToMaxUsd: levels.reduce((sum, row) => sum + (row.level === 1 ? 0 : row.topupUsd), 0),
@@ -441,7 +462,7 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/public/models', async () => {
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT id, provider, name, context_window, COALESCE(token_weight, 1) AS token_weight,
                 COALESCE(input_price_micros, 0) AS input_price_micros,
@@ -451,7 +472,7 @@ export async function registerRoutes(app: FastifyInstance) {
          WHERE status = 'active'
          ORDER BY COALESCE(sort_order, 0) ASC, name ASC`,
       )
-      .all() as Array<{
+      .all()) as Array<{
       id: string
       provider: string
       name: string
@@ -485,7 +506,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get('/api/public/promo-event', async () => getPublicPromoEvent())
 
   const handlePublicTokens = async () => {
-    const settings = getSubscriptionSettings()
+    const settings = await getSubscriptionSettings()
     return {
       freeDailyTokens: settings.freeDailyTokens,
       plans: settings.plans
@@ -524,7 +545,7 @@ export async function registerRoutes(app: FastifyInstance) {
       })
     }
     const os = resolveInstallOs(query.os, request.headers['user-agent'])
-    const script = buildInstallScript(toolRaw, os)
+    const script = await buildInstallScript(toolRaw, os)
     const filename =
       os === 'windows' ? `${brandSlug()}-${toolRaw}.ps1` : `${brandSlug()}-${toolRaw}.sh`
     reply.header('Content-Type', 'text/plain; charset=utf-8')
@@ -550,18 +571,18 @@ export async function registerRoutes(app: FastifyInstance) {
     if (!password) return reply.code(400).send({ error: 'Password is required' })
 
     // Single-owner console: match password only (no email field).
-    const admins = db
+    const admins = (await db
       .prepare('SELECT id, email, password_hash, role FROM admin_users ORDER BY created_at ASC')
-      .all() as Array<{ id: string; email: string; password_hash: string; role: string }>
+      .all()) as Array<{ id: string; email: string; password_hash: string; role: string }>
     const admin = admins.find((row) => verifyPassword(password, row.password_hash))
     if (!admin) {
       return reply.code(401).send({ error: 'Invalid password' })
     }
 
-    const session = createAdminSession(admin.id)
+    const session = await createAdminSession(admin.id)
 
-    db.prepare('UPDATE admin_users SET last_login_at = ? WHERE id = ?').run(nowIso(), admin.id)
-    db.prepare(
+    await db.prepare('UPDATE admin_users SET last_login_at = ? WHERE id = ?').run(nowIso(), admin.id)
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(
       id('audit'),
@@ -592,12 +613,12 @@ export async function registerRoutes(app: FastifyInstance) {
     ) {
       return
     }
-    const user = getSessionUser(request)
+    const user = await getSessionUser(request)
     const sessionId = request.cookies[ADMIN_SESSION_COOKIE]
-    if (sessionId) destroySession(sessionId)
+    if (sessionId) await destroySession(sessionId)
     clearSessionCookie(reply)
     if (user) {
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(id('audit'), user.email, 'auth.logout', user.id, '{}', nowIso())
     }
@@ -605,7 +626,7 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/auth/me', async (request, reply) => {
-    const user = requireAuth(request, reply)
+    const user = await requireAuth(request, reply)
     if (!user) return
     return { user: { id: user.id, email: user.email, role: user.role }, expiresAt: user.expiresAt }
   })
@@ -700,12 +721,12 @@ export async function registerRoutes(app: FastifyInstance) {
     const now = nowIso()
 
     // --- Normal Google login / register ---
-    const existingBySub = db
+    const existingBySub = (await db
       .prepare(
         `SELECT id, email, name, plan, status, balance_tokens, google_sub
          FROM users WHERE google_sub = ?`,
       )
-      .get(profile.sub) as
+      .get(profile.sub)) as
       | {
           id: string
           email: string
@@ -717,12 +738,12 @@ export async function registerRoutes(app: FastifyInstance) {
         }
       | undefined
 
-    const existingByEmail = db
+    const existingByEmail = (await db
       .prepare(
         `SELECT id, email, name, plan, status, balance_tokens, google_sub
          FROM users WHERE email = ?`,
       )
-      .get(profile.email) as
+      .get(profile.email)) as
       | {
           id: string
           email: string
@@ -750,13 +771,13 @@ export async function registerRoutes(app: FastifyInstance) {
     const isNewUser = !user
 
     if (user) {
-      if (isEmailBlocked(profile.email)) {
+      if (await isEmailBlocked(profile.email)) {
         return fail(BLOCKED_EMAIL_MESSAGE)
       }
       if (user.status === 'suspended') {
         return fail('This account is suspended')
       }
-      db.prepare(
+      await db.prepare(
         `UPDATE users
          SET google_sub = ?, name = COALESCE(NULLIF(?, ''), name),
              status = 'active', email_verified_at = COALESCE(email_verified_at, ?),
@@ -771,17 +792,17 @@ export async function registerRoutes(app: FastifyInstance) {
         google_sub: profile.sub,
       }
     } else {
-      if (isEmailBlocked(profile.email)) {
+      if (await isEmailBlocked(profile.email)) {
         return fail(BLOCKED_EMAIL_MESSAGE)
       }
       if (!isAllowedEmailDomain(profile.email)) {
         return fail(ALLOWED_EMAIL_DOMAINS_HINT)
       }
       const userId = id('user')
-      let displayId = nextUserDisplayId()
+      let displayId = await nextUserDisplayId()
       for (let attempt = 0; attempt < 5; attempt++) {
         try {
-          db.prepare(`
+          await db.prepare(`
             INSERT INTO users
               (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at, last_seen_at,
                password_hash, email_verified_at, google_sub, display_id, auth_method)
@@ -802,9 +823,11 @@ export async function registerRoutes(app: FastifyInstance) {
             attempt < 4 &&
             (err?.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
               err?.code === 'SQLITE_CONSTRAINT' ||
-              String(err?.message).includes('display_id'))
+              err?.code === '23505' ||
+              String(err?.message).includes('display_id') ||
+              String(err?.message).includes('duplicate key'))
           ) {
-            displayId = Math.max(nextUserDisplayId(), displayId + 1)
+            displayId = Math.max(await nextUserDisplayId(), displayId + 1)
             continue
           }
           throw err
@@ -821,11 +844,11 @@ export async function registerRoutes(app: FastifyInstance) {
       }
     }
 
-    const session = createUserSession(user.id)
+    const session = await createUserSession(user.id)
     setUserSessionCookie(reply, session.sessionId, session.expiresAt)
-    ensureUserReferralCode(user.id)
+    await ensureUserReferralCode(user.id)
     const refCookie = request.cookies.ref_code
-    bindReferrerOnSignup(user.id, refCookie)
+    await bindReferrerOnSignup(user.id, refCookie)
     reply.clearCookie('ref_code', { path: '/' })
     return reply.redirect(`${site}/overview${isNewUser ? '?signed_up=1' : ''}`)
   })
@@ -843,15 +866,15 @@ export async function registerRoutes(app: FastifyInstance) {
       return
     }
     const sessionId = request.cookies[USER_SESSION_COOKIE]
-    if (sessionId) destroyUserSession(sessionId)
+    if (sessionId) await destroyUserSession(sessionId)
     clearUserSessionCookie(reply)
     return { ok: true }
   })
 
   app.get('/api/user/me', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    const pub = loadPublicUserById(user.id) ?? publicUser(user)
+    const pub = (await loadPublicUserById(user.id)) ?? (await publicUser(user))
     return {
       user: pub,
       expiresAt: user.expiresAt,
@@ -859,22 +882,22 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post('/api/user/level/ack', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    return { level: ackLevelCelebration(user.id) }
+    return { level: await ackLevelCelebration(user.id) }
   })
 
   app.get('/api/admin/levels', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
-    return { levels: getLevelSettings() }
+    if (!(await requireAuth(request, reply))) return
+    return { levels: await getLevelSettings() }
   })
 
   app.patch<{ Body: { levels?: unknown } }>('/api/admin/levels', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const levels = saveLevelSettings(request.body?.levels)
-      db.prepare(
+      const levels = await saveLevelSettings(request.body?.levels)
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'levels.updated', 'account_levels', ?, ?)`,
       ).run(id('audit'), actor.email, JSON.stringify(levels), nowIso())
@@ -885,16 +908,16 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/admin/promo-event', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     return getAdminPromoEvent()
   })
 
   app.put<{ Body: Record<string, unknown> }>('/api/admin/promo-event', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const saved = saveAdminPromoEvent(request.body ?? {})
-      db.prepare(
+      const saved = await saveAdminPromoEvent(request.body ?? {})
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'promo_event.updated', 'promo_event', ?, ?)`,
       ).run(id('audit'), actor.email, JSON.stringify(saved.event), nowIso())
@@ -905,11 +928,11 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post<{ Body: { email?: string } }>('/api/admin/promo-event/grant', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const result = grantPromoAccess(request.body?.email ?? '')
-      db.prepare(
+      const result = await grantPromoAccess(request.body?.email ?? '')
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'promo_event.granted', ?, ?, ?)`,
       ).run(id('audit'), actor.email, result.email, JSON.stringify({ email: result.email }), nowIso())
@@ -930,10 +953,12 @@ export async function registerRoutes(app: FastifyInstance) {
 
 
   app.get('/api/user/rewards', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    const stats = userReferralStats(user.id)
-    const referral = getReferralSettings()
+    const [stats, referral] = await Promise.all([
+      userReferralStats(user.id),
+      getReferralSettings(),
+    ])
     return {
       referral: {
         enabled: referral.enabled,
@@ -952,7 +977,7 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post<{ Body: { code?: string } }>('/api/user/rewards/apply', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
     if (
       !enforceRateLimit(
@@ -966,10 +991,12 @@ export async function registerRoutes(app: FastifyInstance) {
       return
     }
     try {
-      const applied = applyReferralCode(user.id, request.body?.code)
-      const stats = userReferralStats(user.id)
-      const referral = getReferralSettings()
-      logUserActivity({
+      const applied = await applyReferralCode(user.id, request.body?.code)
+      const [stats, referral] = await Promise.all([
+        userReferralStats(user.id),
+        getReferralSettings(),
+      ])
+      await logUserActivity({
         action: 'referral.apply',
         userId: user.id,
         target: applied.referredByCode,
@@ -1004,7 +1031,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { code?: string } }>(
     '/api/user/promo/redeem',
     async (request, reply) => {
-      const user = requireCustomer(request, reply)
+      const user = await requireCustomer(request, reply)
       if (!user) return
       if (
         !enforceRateLimit(
@@ -1019,12 +1046,12 @@ export async function registerRoutes(app: FastifyInstance) {
       }
 
       try {
-        const result = redeemPromoCode({
+        const result = await redeemPromoCode({
           userId: user.id,
           code: request.body.code ?? '',
         })
-        const updatedUser = loadPublicUserById(user.id) ?? publicUser(user)
-        const freeTier = getFreeTierAccess(user.id)
+        const updatedUser = (await loadPublicUserById(user.id)) ?? (await publicUser(user))
+        const freeTier = await getFreeTierAccess(user.id)
         return {
           ok: true,
           type: result.type,
@@ -1057,7 +1084,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { code?: string; voucher?: string } }>(
     '/api/vouchers/redeem',
     async (request, reply) => {
-      const userId = resolveCustomerOrApiKeyUser(request)
+      const userId = await resolveCustomerOrApiKeyUser(request)
       if (!userId) {
         return reply.code(401).send({
           error: 'Unauthorized. Log in or provide API key via Bearer token or x-api-key header.',
@@ -1082,11 +1109,11 @@ export async function registerRoutes(app: FastifyInstance) {
       }
 
       try {
-        const result = redeemPromoCode({
+        const result = await redeemPromoCode({
           userId,
           code: codeRaw,
         })
-        const updatedUser = loadPublicUserById(userId)
+        const updatedUser = await loadPublicUserById(userId)
         return {
           ok: true,
           code: result.code,
@@ -1106,16 +1133,16 @@ export async function registerRoutes(app: FastifyInstance) {
   )
 
   app.get('/api/user/keys', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT id, name, prefix, spend_limit_tokens, spent_tokens, status, created_at, last_used_at
          FROM api_keys
          WHERE user_id = ? AND status = 'active' AND name != '__playground'
          ORDER BY datetime(created_at) DESC`,
       )
-      .all(user.id) as Array<{
+      .all(user.id)) as Array<{
       id: string
       name: string
       prefix: string
@@ -1131,7 +1158,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{
     Body: { name?: string; spendLimitTokens?: number | null; spendLimitDollars?: number | null }
   }>('/api/user/keys', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
 
 
@@ -1153,13 +1180,13 @@ export async function registerRoutes(app: FastifyInstance) {
     const { secret, prefix, secretHash } = generateApiKeySecret()
     const keyId = id('key')
     const createdAt = nowIso()
-    db.prepare(
+    await db.prepare(
       `INSERT INTO api_keys
         (id, user_id, name, prefix, secret_hash, secret, spend_limit_tokens, spent_tokens, status, created_at, last_used_at)
        VALUES (?, ?, ?, ?, ?, NULL, ?, 0, 'active', ?, NULL)`,
     ).run(keyId, user.id, name, prefix, secretHash, spendLimitTokens, createdAt)
 
-    logUserActivity({
+    await logUserActivity({
       action: 'api_key.created',
       userId: user.id,
       target: keyId,
@@ -1182,12 +1209,12 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post<{ Params: { id: string } }>('/api/user/keys/:id/revoke', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
 
-    const existing = db
+    const existing = (await db
       .prepare(`SELECT id, status FROM api_keys WHERE id = ? AND user_id = ?`)
-      .get(request.params.id, user.id) as { id: string; status: string } | undefined
+      .get(request.params.id, user.id)) as { id: string; status: string } | undefined
 
     if (!existing) {
       return reply.code(404).send({ error: 'API key not found' })
@@ -1196,11 +1223,11 @@ export async function registerRoutes(app: FastifyInstance) {
       return { ok: true }
     }
 
-    db.prepare(`UPDATE api_keys SET status = 'revoked' WHERE id = ? AND user_id = ?`).run(
+    await db.prepare(`UPDATE api_keys SET status = 'revoked' WHERE id = ? AND user_id = ?`).run(
       request.params.id,
       user.id,
     )
-    logUserActivity({
+    await logUserActivity({
       action: 'api_key.revoked',
       userId: user.id,
       target: request.params.id,
@@ -1209,9 +1236,9 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/user/models', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT id, provider, name, context_window, COALESCE(token_weight, 1) AS token_weight,
                 COALESCE(input_price_micros, 0) AS input_price_micros,
@@ -1221,7 +1248,7 @@ export async function registerRoutes(app: FastifyInstance) {
          WHERE status = 'active'
          ORDER BY COALESCE(sort_order, 0) ASC, name ASC`,
       )
-      .all() as Array<{
+      .all()) as Array<{
       id: string
       provider: string
       name: string
@@ -1232,8 +1259,10 @@ export async function registerRoutes(app: FastifyInstance) {
       sort_order: number
       tags_json: string
     }>
-    const { health, healthCheckedAt } = await catalogHealthById()
-    const discounts = liveDiscountMap(user.id)
+    const [{ health, healthCheckedAt }, discounts] = await Promise.all([
+      catalogHealthById(),
+      liveDiscountMap(user.id),
+    ])
     const models = rows.map((row) => ({
       id: row.id,
       provider: normalizeProviderName(row.provider),
@@ -1257,7 +1286,7 @@ export async function registerRoutes(app: FastifyInstance) {
       offset?: string
     }
   }>('/api/user/usage', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
 
     const keyId = String(request.query.keyId ?? '').trim()
@@ -1267,7 +1296,7 @@ export async function registerRoutes(app: FastifyInstance) {
     const offset = parseSafeInt(request.query.offset, 0, 0, 1_000_000)
 
     if (keyId) {
-      const owns = db
+      const owns = await db
         .prepare(`SELECT id FROM api_keys WHERE id = ? AND user_id = ?`)
         .get(keyId, user.id)
       if (!owns) return reply.code(404).send({ error: 'API key not found' })
@@ -1285,13 +1314,15 @@ export async function registerRoutes(app: FastifyInstance) {
     }
     const whereSql = where.join(' AND ')
 
-    const total = (
-      db
-        .prepare(`SELECT COUNT(*) AS c FROM usage_events e WHERE ${whereSql}`)
-        .get(...params) as { c: number }
-    ).c
+    const total = Number(
+      (
+        (await db
+          .prepare(`SELECT COUNT(*) AS c FROM usage_events e WHERE ${whereSql}`)
+          .get(...params)) as { c: number }
+      )?.c ?? 0,
+    )
 
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT e.id, e.model_id, e.provider, e.input_tokens, e.output_tokens, e.cost_tokens,
                 CASE WHEN COALESCE(e.allowance_weight, 0) > 0 THEN e.allowance_weight ELSE COALESCE(m.token_weight, 1) END AS token_weight,
@@ -1304,7 +1335,7 @@ export async function registerRoutes(app: FastifyInstance) {
          ORDER BY datetime(e.created_at) DESC
          LIMIT ? OFFSET ?`,
       )
-      .all(...params, limit, offset) as Array<{
+      .all(...params, limit, offset)) as Array<{
       id: string
       model_id: string | null
       provider: string
@@ -1320,13 +1351,13 @@ export async function registerRoutes(app: FastifyInstance) {
       key_name: string | null
     }>
 
-    const keys = db
+    const keys = (await db
       .prepare(
         `SELECT id, name, prefix FROM api_keys
          WHERE user_id = ? AND status = 'active' AND name != '__playground'
          ORDER BY datetime(created_at) DESC`,
       )
-      .all(user.id) as Array<{ id: string; name: string; prefix: string }>
+      .all(user.id)) as Array<{ id: string; name: string; prefix: string }>
 
     return {
       total,
@@ -1354,7 +1385,7 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/user/stats', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
 
     const monthStart = new Date()
@@ -1362,67 +1393,90 @@ export async function registerRoutes(app: FastifyInstance) {
     monthStart.setUTCHours(0, 0, 0, 0)
     const monthIso = monthStart.toISOString()
 
-    const spendMonth = db
-      .prepare(
-        `SELECT COALESCE(SUM(
-            CASE
-              WHEN lower(COALESCE(m.provider, e.provider)) = 'free'
-                OR lower(COALESCE(e.model_id, '')) LIKE 'free/%'
-              THEN (e.input_tokens + e.output_tokens) * (
+    const [spendMonth, requestsMonth, requestsTotal, activeKeys, topupRow, weeklyRaw, recent, freeTier] =
+      await Promise.all([
+        db
+          .prepare(
+            `SELECT COALESCE(SUM(
                 CASE
-                  WHEN COALESCE(e.allowance_weight, 0) > 0 THEN e.allowance_weight
-                  WHEN COALESCE(m.token_weight, 0) > 0 THEN m.token_weight
-                  ELSE 1
+                  WHEN lower(COALESCE(m.provider, e.provider)) = 'free'
+                    OR lower(COALESCE(e.model_id, '')) LIKE 'free/%'
+                  THEN (e.input_tokens + e.output_tokens) * (
+                    CASE
+                      WHEN COALESCE(e.allowance_weight, 0) > 0 THEN e.allowance_weight
+                      WHEN COALESCE(m.token_weight, 0) > 0 THEN m.token_weight
+                      ELSE 1
+                    END
+                  )
+                  ELSE COALESCE(e.cost_tokens, 0)
                 END
-              )
-              ELSE COALESCE(e.cost_tokens, 0)
-            END
-          ), 0) AS tokens
-         FROM usage_events e
-         LEFT JOIN model_catalog m ON m.id = e.model_id
-         WHERE e.user_id = ?
-           AND e.status = 'ok'
-           AND e.created_at >= ?`,
-      )
-      .get(user.id, monthIso) as { tokens: number }
-
-    const requestsMonth = db
-      .prepare(
-        `SELECT COUNT(*) AS count
-         FROM usage_events
-         WHERE user_id = ? AND datetime(created_at) >= datetime(?)`,
-      )
-      .get(user.id, monthIso) as { count: number }
-
-    const requestsTotal = db
-      .prepare(`SELECT COUNT(*) AS count FROM usage_events WHERE user_id = ?`)
-      .get(user.id) as { count: number }
-
-    const activeKeys = db
-      .prepare(`SELECT COUNT(*) AS count FROM api_keys WHERE user_id = ? AND status = 'active'`)
-      .get(user.id) as { count: number }
-
-    const topupRow = db
-      .prepare(
-        `SELECT 1 AS ok FROM crypto_payments
-         WHERE user_id = ? AND credited_at IS NOT NULL
-         LIMIT 1`,
-      )
-      .get(user.id) as { ok: number } | undefined
-
-    const weeklyRaw = db
-      .prepare(
-        `SELECT DATE(e.created_at) AS day,
-                COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS spend_tokens,
-                COUNT(*) AS requests
-         FROM usage_events e
-         WHERE e.user_id = ?
-           AND e.status = 'ok'
-           AND datetime(e.created_at) >= datetime('now', '-6 days')
-         GROUP BY DATE(e.created_at)
-         ORDER BY day ASC`,
-      )
-      .all(user.id) as Array<{ day: string; spend_tokens: number; requests: number }>
+              ), 0) AS tokens
+             FROM usage_events e
+             LEFT JOIN model_catalog m ON m.id = e.model_id
+             WHERE e.user_id = ?
+               AND e.status = 'ok'
+               AND e.created_at >= ?`,
+          )
+          .get(user.id, monthIso) as Promise<{ tokens: number }>,
+        db
+          .prepare(
+            `SELECT COUNT(*) AS count
+             FROM usage_events
+             WHERE user_id = ? AND datetime(created_at) >= datetime(?)`,
+          )
+          .get(user.id, monthIso) as Promise<{ count: number }>,
+        db
+          .prepare(`SELECT COUNT(*) AS count FROM usage_events WHERE user_id = ?`)
+          .get(user.id) as Promise<{ count: number }>,
+        db
+          .prepare(`SELECT COUNT(*) AS count FROM api_keys WHERE user_id = ? AND status = 'active'`)
+          .get(user.id) as Promise<{ count: number }>,
+        db
+          .prepare(
+            `SELECT 1 AS ok FROM crypto_payments
+             WHERE user_id = ? AND credited_at IS NOT NULL
+             LIMIT 1`,
+          )
+          .get(user.id) as Promise<{ ok: number } | undefined>,
+        db
+          .prepare(
+            `SELECT DATE(e.created_at) AS day,
+                    COALESCE(SUM(e.input_tokens + e.output_tokens), 0) AS spend_tokens,
+                    COUNT(*) AS requests
+             FROM usage_events e
+             WHERE e.user_id = ?
+               AND e.status = 'ok'
+               AND datetime(e.created_at) >= datetime('now', '-6 days')
+             GROUP BY DATE(e.created_at)
+             ORDER BY day ASC`,
+          )
+          .all(user.id) as Promise<Array<{ day: string; spend_tokens: number; requests: number }>>,
+        db
+          .prepare(
+            `SELECT e.id, e.model_id, e.provider, e.input_tokens, e.output_tokens, e.cost_tokens, e.latency_ms, e.status, e.created_at,
+                    k.prefix AS key_prefix
+             FROM usage_events e
+             LEFT JOIN api_keys k ON k.id = e.api_key_id
+             WHERE e.user_id = ?
+             ORDER BY datetime(e.created_at) DESC
+             LIMIT 50`,
+          )
+          .all(user.id) as Promise<
+          Array<{
+            id: string
+            model_id: string | null
+            provider: string
+            input_tokens: number
+            output_tokens: number
+            cost_tokens: number
+            latency_ms: number
+            status: string
+            created_at: string
+            key_prefix: string | null
+          }>
+        >,
+        getFreeTierAccess(user.id),
+      ])
 
     const weeklyMap = new Map(weeklyRaw.map((row) => [row.day, row]))
     const weekly: Array<{ day: string; spend_tokens: number; requests: number }> = []
@@ -1435,38 +1489,15 @@ export async function registerRoutes(app: FastifyInstance) {
       weekly.push(weeklyMap.get(key) ?? { day: key, spend_tokens: 0, requests: 0 })
     }
 
-    const recent = db
-      .prepare(
-        `SELECT e.id, e.model_id, e.provider, e.input_tokens, e.output_tokens, e.cost_tokens, e.latency_ms, e.status, e.created_at,
-                k.prefix AS key_prefix
-         FROM usage_events e
-         LEFT JOIN api_keys k ON k.id = e.api_key_id
-         WHERE e.user_id = ?
-         ORDER BY datetime(e.created_at) DESC
-         LIMIT 50`,
-      )
-      .all(user.id) as Array<{
-      id: string
-      model_id: string | null
-      provider: string
-      input_tokens: number
-      output_tokens: number
-      cost_tokens: number
-      latency_ms: number
-      status: string
-      created_at: string
-      key_prefix: string | null
-    }>
-
     return {
-      spendMonthTokens: spendMonth.tokens,
-      requestsMonth: requestsMonth.count,
-      requestsTotal: requestsTotal.count,
-      activeKeys: activeKeys.count,
+      spendMonthTokens: Number(spendMonth?.tokens ?? 0),
+      requestsMonth: Number(requestsMonth?.count ?? 0),
+      requestsTotal: Number(requestsTotal?.count ?? 0),
+      activeKeys: Number(activeKeys?.count ?? 0),
       hasTopup: Boolean(topupRow),
       telegramVerified: true,
       // Free-model allowance shown next to the balance on Overview.
-      freeTier: getFreeTierAccess(user.id),
+      freeTier,
       weekly,
       recent: recent.map((row) => ({
         id: row.id,
@@ -1485,46 +1516,57 @@ export async function registerRoutes(app: FastifyInstance) {
 
   /** Subscription plans and the caller's current free-model allowance. */
   const handleUserTokens = async (request: any, reply: any) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    const settings = getSubscriptionSettings()
+    const [settings, promoBoost, promoBonusPct, offer, fairness, access, subscription, history] =
+      await Promise.all([
+        getSubscriptionSettings(),
+        getActivePromoBonus(user.id),
+        getPromoBonusPct(user.id, 'subscription'),
+        getActiveSubscriptionOffer(user.id),
+        getGatewayFairnessSettings(),
+        getFreeTierAccess(user.id),
+        getActiveSubscription(user.id),
+        getSubscriptionHistory(user.id),
+      ])
     const methods = subscriptionPayMethods()
-    const promoBoost = getActivePromoBonus(user.id)
-    const promoBonusPct = getPromoBonusPct(user.id, 'subscription')
-    const offer = getActiveSubscriptionOffer(user.id)
-    const fairness = getGatewayFairnessSettings()
-    const plans = settings.plans
-      .filter((plan) => plan.enabled)
-      .map((plan) => {
-        const listCents = Math.max(0, Math.round(plan.priceCents))
-        const amountCents = applyOfferCents(listCents, offer)
-        const bonus = applyCombinedSubscriptionBonus(user.id, plan.kind === 'unlimited' ? 0 : plan.tokenLimit)
-        return {
-          key: plan.key,
-          label: plan.label,
-          days: plan.days,
-          kind: plan.kind,
-          tokenLimit: plan.kind === 'unlimited' ? null : bonus.tokens,
-          baseTokenLimit: plan.kind === 'unlimited' ? null : plan.tokenLimit,
-          bonusTokens: bonus.bonusTokens,
-          bonusPct: bonus.totalBonusPct,
-          promoBonusPct: bonus.promoBonusPct,
-          priceCents: amountCents,
-          priceUsd: amountCents / 100,
-          listPriceCents: listCents,
-          listPriceUsd: listCents / 100,
-          isFeatured: Boolean(plan.isFeatured),
-        }
-      })
+    const plans = await Promise.all(
+      settings.plans
+        .filter((plan) => plan.enabled)
+        .map(async (plan) => {
+          const listCents = Math.max(0, Math.round(plan.priceCents))
+          const amountCents = applyOfferCents(listCents, offer)
+          const bonus = await applyCombinedSubscriptionBonus(
+            user.id,
+            plan.kind === 'unlimited' ? 0 : plan.tokenLimit,
+          )
+          return {
+            key: plan.key,
+            label: plan.label,
+            days: plan.days,
+            kind: plan.kind,
+            tokenLimit: plan.kind === 'unlimited' ? null : bonus.tokens,
+            baseTokenLimit: plan.kind === 'unlimited' ? null : plan.tokenLimit,
+            bonusTokens: bonus.bonusTokens,
+            bonusPct: bonus.totalBonusPct,
+            promoBonusPct: bonus.promoBonusPct,
+            priceCents: amountCents,
+            priceUsd: amountCents / 100,
+            listPriceCents: listCents,
+            listPriceUsd: listCents / 100,
+            isFeatured: Boolean(plan.isFeatured),
+          }
+        }),
+    )
     return {
-      access: getFreeTierAccess(user.id),
-      subscription: getActiveSubscription(user.id),
+      access,
+      subscription,
       freeDailyTokens: settings.freeDailyTokens,
       resetsAt: nextUtcResetIso(),
       rpmFree: fairness.rpmFree,
       rpmSubscription: fairness.rpmSubscription,
       plans,
-      history: getSubscriptionHistory(user.id),
+      history,
       promoBoost:
         promoBonusPct > 0 && promoBoost
           ? {
@@ -1534,6 +1576,7 @@ export async function registerRoutes(app: FastifyInstance) {
             }
           : null,
       cardEnabled: false,
+      paypalEnabled: isPayPalConfigured(),
       offer,
       payMethods: methods,
       solanaEnabled: false,
@@ -1542,31 +1585,90 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get('/api/user/subscriptions', handleUserTokens)
 
   app.get('/api/user/rpm', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
     return userRpmState(user.id)
   })
 
-  app.post<{ Body: { plan?: string } }>('/api/user/rpm/purchase', async (_request, reply) => {
-    return reply.code(400).send({ error: 'Crypto RPM checkout is currently disabled' })
+  app.post<{ Body: { plan?: string } }>('/api/user/rpm/purchase', async (request, reply) => {
+    const user = await requireCustomer(request, reply)
+    if (!user) return
+    if (
+      !enforceRateLimit(
+        reply,
+        rateLimitKey(['topup-user', user.id]),
+        RL.topupUserBurst.limit,
+        RL.topupUserBurst.windowMs,
+        'Too many checkout attempts. Please finish a pending order or wait a few minutes.',
+      )
+    ) {
+      return
+    }
+    try {
+      return await createPayPalRpmPurchase({
+        userId: user.id,
+        planKey: String(request.body?.plan ?? '').trim(),
+        origin: resolvePayPalReturnOrigin(request),
+      })
+    } catch (reason) {
+      return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not start PayPal checkout' })
+    }
   })
 
-  app.get<{ Querystring: { paymentId?: string } }>('/api/user/rpm/payment-status', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+  app.post<{ Body: { paymentId?: string; paypalOrderId?: string } }>(
+    '/api/user/rpm/capture',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      const paymentId = String(request.body?.paymentId ?? '').trim()
+      const paypalOrderId = String(request.body?.paypalOrderId ?? '').trim() || undefined
+      if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
+      try {
+        const result = await captureAndCreditRpm(paymentId, user.id, paypalOrderId)
+        return {
+          ...result,
+          rpm: await userRpmState(user.id),
+        }
+      } catch (reason) {
+        return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not capture payment' })
+      }
+    },
+  )
+
+  app.post<{ Body: { paymentId?: string } }>('/api/user/rpm/cancel', async (request, reply) => {
+    const user = await requireCustomer(request, reply)
+    if (!user) return
+    const paymentId = String(request.body?.paymentId ?? '').trim()
+    if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
+    await cancelUnpaidPayPalOrder({ flow: 'rpm', paymentId, userId: user.id })
+    return { ok: true }
+  })
+
+  app.get<{ Querystring: { paymentId?: string; token?: string } }>('/api/user/rpm/payment-status', async (request, reply) => {
+    const user = await requireCustomer(request, reply)
     if (!user) return
     const paymentId = String(request.query.paymentId ?? '').trim()
+    const token = String(request.query.token ?? '').trim() || undefined
     if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
-    const pub = getRpmPaymentPublic(paymentId, user.id)
+    let pub = await getRpmPaymentPublic(paymentId, user.id)
     if (!pub) return reply.code(404).send({ error: 'Payment not found' })
+    if (!pub.credited && token) {
+      try {
+        await captureAndCreditRpm(paymentId, user.id, token)
+        pub = (await getRpmPaymentPublic(paymentId, user.id)) ?? pub
+      } catch {
+        // return current status
+      }
+    }
     return {
       ...pub,
       confirming: !pub.credited && (pub.status === 'confirming' || pub.status === 'sending' || pub.status === 'confirmed'),
-      rpm: userRpmState(user.id),
+      rpm: await userRpmState(user.id),
     }
   })
 
   const handleTokenQuote = async (request: any, reply: any) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
     try {
       const planKey = String(request.query.plan ?? '').trim()
@@ -1581,10 +1683,83 @@ export async function registerRoutes(app: FastifyInstance) {
   }
   app.get('/api/user/subscriptions/quote', handleTokenQuote)
 
-  const handleTokenPurchase = async (_request: any, reply: any) => {
-    return reply.code(400).send({ error: 'Crypto payments are currently disabled' })
+  const handleTokenPurchase = async (request: any, reply: any) => {
+    const user = await requireCustomer(request, reply)
+    if (!user) return
+    const planKey = String(request.body?.plan ?? '').trim()
+    const method = String(request.body?.method ?? 'paypal').trim().toLowerCase()
+    if (!isSubscriptionPlanKey(planKey) || planKey === 'custom') {
+      return reply.code(400).send({ error: 'Choose a valid subscription plan' })
+    }
+
+    if (method === 'balance') {
+      try {
+        return await purchaseSubscriptionWithBalance({ userId: user.id, planKey })
+      } catch (reason) {
+        if (reason instanceof InsufficientBalanceError) {
+          return reply.code(402).send({ error: reason.message })
+        }
+        return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not complete balance purchase' })
+      }
+    }
+
+    if (
+      !enforceRateLimit(
+        reply,
+        rateLimitKey(['topup-user', user.id]),
+        RL.topupUserBurst.limit,
+        RL.topupUserBurst.windowMs,
+        'Too many checkout attempts. Please finish a pending order or wait a few minutes.',
+      )
+    ) {
+      return
+    }
+
+    try {
+      return await createPayPalSubscriptionPurchase({
+        userId: user.id,
+        planKey,
+        origin: resolvePayPalReturnOrigin(request),
+      })
+    } catch (reason) {
+      return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not start PayPal checkout' })
+    }
   }
   app.post('/api/user/subscriptions/purchase', handleTokenPurchase)
+
+  app.post<{ Body: { paymentId?: string; paypalOrderId?: string } }>(
+    '/api/user/subscriptions/capture',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      const paymentId = String(request.body?.paymentId ?? '').trim()
+      const paypalOrderId = String(request.body?.paypalOrderId ?? '').trim() || undefined
+      if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
+      try {
+        const result = await captureAndCreditSubscription(paymentId, user.id, paypalOrderId)
+        const [access, subscription] = await Promise.all([
+          getFreeTierAccess(user.id),
+          getActiveSubscription(user.id),
+        ])
+        return {
+          ...result,
+          access,
+          subscription,
+        }
+      } catch (reason) {
+        return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not capture payment' })
+      }
+    },
+  )
+
+  app.post<{ Body: { paymentId?: string } }>('/api/user/subscriptions/cancel', async (request, reply) => {
+    const user = await requireCustomer(request, reply)
+    if (!user) return
+    const paymentId = String(request.body?.paymentId ?? '').trim()
+    if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
+    await cancelUnpaidPayPalOrder({ flow: 'subscription', paymentId, userId: user.id })
+    return { ok: true }
+  })
 
   app.post('/api/user/subscriptions/card', async (_request, reply) => {
     return reply.code(400).send({ error: 'Card payments are currently disabled' })
@@ -1596,20 +1771,48 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post('/api/user/subscriptions/submit', handleTokenSubmit)
 
   const handleTokenPaymentStatus = async (request: any, reply: any) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
     const paymentId = String(request.query.paymentId ?? '').trim()
+    const token = String(request.query.token ?? '').trim() || undefined
     if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
     try {
-      const pub = getSubscriptionPaymentPublic(paymentId, user.id)
+      const pub = await getSubscriptionPaymentPublic(paymentId, user.id)
       if (!pub) return reply.code(404).send({ error: 'Payment not found' })
       if (pub.credited) {
+        const [access, subscription] = await Promise.all([
+          getFreeTierAccess(user.id),
+          getActiveSubscription(user.id),
+        ])
         return {
           credited: true as const,
           already: true as const,
           status: pub.status,
-          access: getFreeTierAccess(user.id),
-          subscription: getActiveSubscription(user.id),
+          access,
+          subscription,
+        }
+      }
+      if (pub.provider === 'paypal') {
+        if (token) {
+          const cap = await captureAndCreditSubscription(paymentId, user.id, token).catch(() => null)
+          if (cap?.credited) {
+            const [access, subscription] = await Promise.all([
+              getFreeTierAccess(user.id),
+              getActiveSubscription(user.id),
+            ])
+            return {
+              credited: true as const,
+              already: cap.already,
+              status: 'finished',
+              access,
+              subscription,
+            }
+          }
+        }
+        return {
+          credited: false as const,
+          status: pub.status,
+          confirming: pub.status === 'confirming',
         }
       }
       if (pub.provider === 'crypto') {
@@ -1629,22 +1832,29 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get('/api/user/subscriptions/payment-status', handleTokenPaymentStatus)
 
   app.get('/api/user/billing/config', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
-    const minTopupCents = getMinTopupCents()
+    const [minTopupCents, promoBoost, promoBonusPct] = await Promise.all([
+      getMinTopupCents(),
+      getActivePromoBonus(user.id),
+      getPromoBonusPct(user.id, 'topup'),
+    ])
     const presets = [5, 10, 20, 50]
       .map((dollars) => dollars * 100)
       .filter((cents) => cents >= minTopupCents)
-    const promoBoost = getActivePromoBonus(user.id)
-    const promoBonusPct = getPromoBonusPct(user.id, 'topup')
+    const paypalReady = isPayPalConfigured()
     return {
       minTopupCents,
       presets,
-      configured: false,
+      configured: paypalReady,
       currency: 'USD',
-      method: 'card',
-      provider: null,
+      method: 'paypal',
+      provider: paypalReady ? 'paypal' : null,
       tokensPerUsd: TOKENS_PER_USD,
+      paypal: {
+        enabled: paypalReady,
+        env: paypalEnv(),
+      },
       card: {
         enabled: false,
       },
@@ -1669,11 +1879,11 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/user/billing/payments', async (request, reply) => {
-    const user = requireCustomer(request, reply)
+    const user = await requireCustomer(request, reply)
     if (!user) return
 
     // Unpaid invoices older than 1 hour become expired and lose Open invoice.
-    db.prepare(
+    await db.prepare(
       `UPDATE crypto_payments
        SET status = 'expired', raw_status = COALESCE(raw_status, status), updated_at = ?
        WHERE user_id = ?
@@ -1682,7 +1892,7 @@ export async function registerRoutes(app: FastifyInstance) {
          AND datetime(created_at) <= datetime('now', '-1 hour')`,
     ).run(nowIso(), user.id)
 
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT id, provider, amount_cents, currency, status, invoice_id, invoice_url, payment_id, pay_currency,
                 pay_amount, order_id, raw_status, credited_usd_cents, created_at, credited_at
@@ -1691,7 +1901,7 @@ export async function registerRoutes(app: FastifyInstance) {
          ORDER BY datetime(created_at) DESC
          LIMIT 30`,
       )
-      .all(user.id) as Array<{
+      .all(user.id)) as Array<{
       id: string
       provider: string
       amount_cents: number
@@ -1746,36 +1956,122 @@ export async function registerRoutes(app: FastifyInstance) {
     }
   })
 
-  app.post<{ Body: { amountDollars?: number } }>('/api/user/billing/topup', async (_request, reply) => {
-    return reply.code(400).send({ error: 'Crypto top-up is currently disabled' })
+  app.post<{ Body: { amountDollars?: number } }>('/api/user/billing/topup', async (request, reply) => {
+    const user = await requireCustomer(request, reply)
+    if (!user) return
+    if (
+      !enforceRateLimit(
+        reply,
+        rateLimitKey(['topup-user', user.id]),
+        RL.topupUserBurst.limit,
+        RL.topupUserBurst.windowMs,
+        'Too many checkout attempts. Please finish a pending invoice or wait a few minutes.',
+      )
+    ) {
+      return
+    }
+    try {
+      return await createPayPalTopup({
+        userId: user.id,
+        amountDollars: request.body?.amountDollars,
+        origin: resolvePayPalReturnOrigin(request),
+      })
+    } catch (reason) {
+      return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not create PayPal order' })
+    }
+  })
+
+  app.post<{ Body: { paymentId?: string; paypalOrderId?: string } }>(
+    '/api/user/billing/capture',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      const paymentId = String(request.body?.paymentId ?? '').trim()
+      const paypalOrderId = String(request.body?.paypalOrderId ?? '').trim() || undefined
+      if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
+      try {
+        return await captureAndCreditTopup(paymentId, user.id, paypalOrderId)
+      } catch (reason) {
+        return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not capture PayPal order' })
+      }
+    },
+  )
+
+  app.post<{ Body: { paymentId?: string } }>('/api/user/billing/cancel', async (request, reply) => {
+    const user = await requireCustomer(request, reply)
+    if (!user) return
+    const paymentId = String(request.body?.paymentId ?? '').trim()
+    if (!paymentId) return reply.code(400).send({ error: 'paymentId required' })
+    await cancelUnpaidPayPalOrder({ flow: 'topup', paymentId, userId: user.id })
+    return { ok: true }
   })
 
   app.post('/api/user/billing/card', async (_request, reply) => {
     return reply.code(400).send({ error: 'Card payments are currently disabled' })
   })
 
+  const handlePayPalWebhook = async (request: any, reply: any) => {
+    if (
+      !enforceRateLimit(
+        reply,
+        rateLimitKey(['paypal-webhook', clientIp(request)]),
+        120,
+        60_000,
+        'Too many webhook requests',
+      )
+    ) {
+      return
+    }
+    try {
+      const verification = await verifyPayPalWebhookSignature({
+        headers: request.headers,
+        webhookEvent: request.body,
+      })
+      if (!verification.verified) {
+        return reply.code(401).send({ error: verification.reason || 'Invalid PayPal webhook signature' })
+      }
+      const outcome = await processPayPalWebhookEvent(request.body ?? {})
+      return { received: true, ...outcome }
+    } catch (reason) {
+      return reply.code(400).send({
+        error: reason instanceof Error ? reason.message : 'PayPal webhook processing failed',
+      })
+    }
+  }
+  app.post('/api/webhooks/paypal', handlePayPalWebhook)
+  app.post('/api/paypal/webhook', handlePayPalWebhook)
+
   app.get('/api/admin/overview', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
-    const users = db.prepare('SELECT COUNT(*) AS count FROM users').get() as { count: number }
-    const activeUsers = db.prepare("SELECT COUNT(*) AS count FROM users WHERE status = 'active'").get() as { count: number }
-    const keys = db.prepare("SELECT COUNT(*) AS count FROM api_keys WHERE status = 'active'").get() as { count: number }
-    const requests = db.prepare('SELECT COALESCE(SUM(requests), 0) AS count FROM users').get() as { count: number }
-    const revenue = db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM balance_transactions WHERE type = 'top_up' AND status = 'completed'").get() as { cents: number }
     const usageSince = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString()
-    const usageRaw = db.prepare(`
-      SELECT
-        substr(created_at, 1, 10) AS day,
-        COUNT(*) AS requests,
-        COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS errors,
-        COALESCE(SUM(CASE WHEN (input_tokens + output_tokens) > 0 THEN (input_tokens + output_tokens) ELSE cost_tokens END), 0) AS spend_tokens,
-        COALESCE(SUM(CASE WHEN lower(provider) = 'free' OR lower(COALESCE(model_id, '')) LIKE 'free/%' THEN (CASE WHEN (input_tokens + output_tokens) > 0 THEN (input_tokens + output_tokens) ELSE cost_tokens END) ELSE 0 END), 0) AS free_tokens,
-        COALESCE(SUM(CASE WHEN NOT (lower(provider) = 'free' OR lower(COALESCE(model_id, '')) LIKE 'free/%') THEN (CASE WHEN (input_tokens + output_tokens) > 0 THEN (input_tokens + output_tokens) ELSE cost_tokens END) ELSE 0 END), 0) AS paid_tokens
-      FROM usage_events
-      WHERE created_at >= ?
-      GROUP BY substr(created_at, 1, 10)
-      ORDER BY day ASC
-    `).all(usageSince) as Array<{ day: string; requests: number; errors: number; spend_tokens: number; free_tokens: number; paid_tokens: number }>
+    const [users, activeUsers, keys, requests, revenue, usageRaw, activity, provider, providerKeysRes] =
+      await Promise.all([
+        db.prepare('SELECT COUNT(*) AS count FROM users').get() as Promise<{ count: number }>,
+        db.prepare("SELECT COUNT(*) AS count FROM users WHERE status = 'active'").get() as Promise<{ count: number }>,
+        db.prepare("SELECT COUNT(*) AS count FROM api_keys WHERE status = 'active'").get() as Promise<{ count: number }>,
+        db.prepare('SELECT COALESCE(SUM(requests), 0) AS count FROM users').get() as Promise<{ count: number }>,
+        db.prepare("SELECT COALESCE(SUM(amount_cents), 0) AS cents FROM balance_transactions WHERE type = 'top_up' AND status = 'completed'").get() as Promise<{ cents: number }>,
+        db.prepare(`
+          SELECT
+            substr(created_at, 1, 10) AS day,
+            COUNT(*) AS requests,
+            COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS errors,
+            COALESCE(SUM(CASE WHEN (input_tokens + output_tokens) > 0 THEN (input_tokens + output_tokens) ELSE cost_tokens END), 0) AS spend_tokens,
+            COALESCE(SUM(CASE WHEN lower(provider) = 'free' OR lower(COALESCE(model_id, '')) LIKE 'free/%' THEN (CASE WHEN (input_tokens + output_tokens) > 0 THEN (input_tokens + output_tokens) ELSE cost_tokens END) ELSE 0 END), 0) AS free_tokens,
+            COALESCE(SUM(CASE WHEN NOT (lower(provider) = 'free' OR lower(COALESCE(model_id, '')) LIKE 'free/%') THEN (CASE WHEN (input_tokens + output_tokens) > 0 THEN (input_tokens + output_tokens) ELSE cost_tokens END) ELSE 0 END), 0) AS paid_tokens
+          FROM usage_events
+          WHERE created_at >= ?
+          GROUP BY substr(created_at, 1, 10)
+          ORDER BY day ASC
+        `).all(usageSince) as Promise<Array<{ day: string; requests: number; errors: number; spend_tokens: number; free_tokens: number; paid_tokens: number }>>,
+        db.prepare(`
+          SELECT u.id, u.display_id AS displayId, u.email, u.status, u.created_at AS createdAt
+          FROM users u ORDER BY datetime(u.created_at) DESC LIMIT 5
+        `).all(),
+        providerBalanceTotals(),
+        listProviderKeys(),
+      ])
     const usageMap = new Map(usageRaw.map((row) => [row.day, row]))
     const usage: Array<{ day: string; requests: number; spend_tokens: number; free_tokens: number; paid_tokens: number }> = []
     const usageNow = new Date()
@@ -1786,24 +2082,19 @@ export async function registerRoutes(app: FastifyInstance) {
       const existing = usageMap.get(key)
       usage.push(existing ?? { day: key, requests: 0, spend_tokens: 0, free_tokens: 0, paid_tokens: 0 })
     }
-    const activity = db.prepare(`
-      SELECT u.id, u.display_id AS displayId, u.email, u.status, u.created_at AS createdAt
-      FROM users u ORDER BY datetime(u.created_at) DESC LIMIT 5
-    `).all()
-    const provider = providerBalanceTotals()
-    const providerKeys = listProviderKeys().keys
+    const providerKeys = providerKeysRes.keys
     const apinex = provider.byProvider?.apinex ?? { keyCount: 0, balanceTokens: 0, balanceUsdCents: 0 }
     return {
       stats: {
-        users: users.count,
-        activeUsers: activeUsers.count,
-        activeKeys: keys.count,
-        requests: requests.count,
-        revenueCents: revenue.cents,
-        spendTokens: usage.reduce((sum, row) => sum + row.spend_tokens, 0),
+        users: Number(users?.count ?? 0),
+        activeUsers: Number(activeUsers?.count ?? 0),
+        activeKeys: Number(keys?.count ?? 0),
+        requests: Number(requests?.count ?? 0),
+        revenueCents: Number(revenue?.cents ?? 0),
+        spendTokens: usage.reduce((sum, row) => sum + Number(row.spend_tokens ?? 0), 0),
         errorRate: (() => {
-          const total = usageRaw.reduce((sum, row) => sum + row.requests, 0)
-          const errors = usageRaw.reduce((sum, row) => sum + row.errors, 0)
+          const total = usageRaw.reduce((sum, row) => sum + Number(row.requests ?? 0), 0)
+          const errors = usageRaw.reduce((sum, row) => sum + Number(row.errors ?? 0), 0)
           return total ? (errors / total) * 100 : 0
         })(),
       },
@@ -1822,7 +2113,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get<{
     Querystring: { limit?: string; offset?: string; q?: string; sort?: string; dir?: string }
   }>('/api/admin/users', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     const limit = Math.min(100, Math.max(1, Number.parseInt(request.query.limit || '100', 10) || 100))
     const offset = Math.max(0, Number.parseInt(request.query.offset || '0', 10) || 0)
     const query = String(request.query.q || '').trim()
@@ -1850,8 +2141,10 @@ export async function registerRoutes(app: FastifyInstance) {
           )`
       : ''
     const params = { q: `%${query.toLowerCase()}%` }
-    const total = (db.prepare(`SELECT COUNT(*) AS n FROM users ${where}`).get(params) as { n: number }).n
-    const rows = db
+    const total = Number(
+      ((await db.prepare(`SELECT COUNT(*) AS n FROM users ${where}`).get(params)) as { n: number })?.n ?? 0,
+    )
+    const rows = (await db
       .prepare(
         `WITH ranked_users AS (
            SELECT id, display_id, name, email, status, balance_tokens, requests,
@@ -1866,7 +2159,7 @@ export async function registerRoutes(app: FastifyInstance) {
          ORDER BY ${orderBy} ${direction}, datetime(created_at) DESC, id ASC
          LIMIT @limit OFFSET @offset`,
       )
-      .all({ ...params, limit, offset }) as Array<{
+      .all({ ...params, limit, offset })) as Array<{
       id: string
       display_id: number | null
       list_no: number
@@ -1882,14 +2175,14 @@ export async function registerRoutes(app: FastifyInstance) {
       auth_method: string | null
     }>
 
-    const allowances = getAdminUserAllowances()
+    const allowances = await getAdminUserAllowances()
 
     const userIds = rows.map((r) => r.id)
     const userPromosMap = new Map<string, string[]>()
     if (userIds.length > 0) {
       const placeholders = userIds.map(() => '?').join(',')
       try {
-        const promoRows = db.prepare(
+        const promoRows = (await db.prepare(
           `SELECT DISTINCT r.user_id, p.code
            FROM promo_redemptions r
            JOIN promo_codes p ON p.id = r.promo_id
@@ -1899,7 +2192,7 @@ export async function registerRoutes(app: FastifyInstance) {
            FROM user_promo_bonuses b
            JOIN promo_codes p ON p.id = b.promo_id
            WHERE b.user_id IN (${placeholders})`,
-        ).all(...userIds, ...userIds) as Array<{ user_id: string; code: string }>
+        ).all(...userIds, ...userIds)) as Array<{ user_id: string; code: string }>
 
         for (const pr of promoRows) {
           const list = userPromosMap.get(pr.user_id) ?? []
@@ -1951,7 +2244,7 @@ export async function registerRoutes(app: FastifyInstance) {
 
 
   app.post<{ Body: { email?: string; balanceUsd?: number; balanceTokens?: number } }>('/api/admin/users', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const email = request.body.email?.trim().toLowerCase()
     // Balance is specified in USD; legacy token-based clients are converted at the fixed rate.
@@ -1961,17 +2254,17 @@ export async function registerRoutes(app: FastifyInstance) {
         : Number(request.body.balanceTokens ?? 0),
     )
     if (!email) return reply.code(400).send({ error: 'Email is required' })
-    if (isEmailBlocked(email)) return reply.code(403).send({ error: BLOCKED_EMAIL_MESSAGE })
-    const existing = db.prepare('SELECT id FROM users WHERE email = ?').get(email)
+    if (await isEmailBlocked(email)) return reply.code(403).send({ error: BLOCKED_EMAIL_MESSAGE })
+    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(email)
     if (existing) return reply.code(409).send({ error: 'User with this email already exists' })
     const userId = id('user')
     const createdAt = nowIso()
     const name = email.split('@')[0] || 'User'
     const tokens = Number.isFinite(balanceTokens) && balanceTokens > 0 ? balanceTokens : 0
-    let displayId = nextUserDisplayId()
+    let displayId = await nextUserDisplayId()
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        db.prepare(`
+        await db.prepare(`
           INSERT INTO users
             (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at, last_seen_at,
              password_hash, email_verified_at, display_id)
@@ -1983,43 +2276,45 @@ export async function registerRoutes(app: FastifyInstance) {
           attempt < 4 &&
           (err?.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
             err?.code === 'SQLITE_CONSTRAINT' ||
-            String(err?.message).includes('display_id'))
+            err?.code === '23505' ||
+            String(err?.message).includes('display_id') ||
+            String(err?.message).includes('duplicate key'))
         ) {
-          displayId = Math.max(nextUserDisplayId(), displayId + 1)
+          displayId = Math.max(await nextUserDisplayId(), displayId + 1)
           continue
         }
         throw err
       }
     }
     if (tokens > 0) {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO balance_transactions
           (id, user_id, type, amount_cents, amount_tokens, note, status, created_at)
         VALUES (?, ?, 'adjustment', ?, ?, 'Initial balance', 'completed', ?)
       `).run(id('txn'), userId, Math.round((tokens / TOKENS_PER_USD) * 100), tokens, createdAt)
     }
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'user.created', userId, JSON.stringify({ email, balanceUsd: tokens / TOKENS_PER_USD, displayId }), createdAt,
     )
     return { ok: true, id: userId, displayId }
   })
 
   app.patch<{ Params: { id: string }; Body: { status?: string } }>('/api/admin/users/:id', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const status = request.body.status?.trim()
     if (status !== 'active' && status !== 'suspended') {
       return reply.code(400).send({ error: 'Status must be active or suspended' })
     }
-    db.prepare(`UPDATE users SET status = ? WHERE id = ?`).run(status, request.params.id)
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare(`UPDATE users SET status = ? WHERE id = ?`).run(status, request.params.id)
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'user.updated', request.params.id, JSON.stringify({ status }), nowIso(),
     )
     return { ok: true }
   })
 
   app.get('/api/admin/providers', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     return listProviderKeys()
   })
 
@@ -2030,16 +2325,16 @@ export async function registerRoutes(app: FastifyInstance) {
       secret?: string
     }
   }>('/api/admin/providers/keys', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const keyId = createProviderKey({
+      const keyId = await createProviderKey({
         provider: request.body.provider ?? 'apinex',
         email: request.body.email ?? '',
         secret: request.body.secret ?? '',
       })
       const synced = await syncProviderKey(keyId)
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -2052,68 +2347,69 @@ export async function registerRoutes(app: FastifyInstance) {
         }),
         nowIso(),
       )
-      return { ok: true, key: synced ? publicProviderKey(synced) : null, ...providerBalanceTotals() }
+      return { ok: true, key: synced ? publicProviderKey(synced) : null, ...(await providerBalanceTotals()) }
     } catch (reason) {
       return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Unable to add key' })
     }
   })
 
   app.post<{ Body: { id?: string; direction?: 'up' | 'down' } }>('/api/admin/providers/keys/reorder', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const keyId = String(request.body.id ?? '').trim()
     const direction = request.body.direction
     if (!keyId || (direction !== 'up' && direction !== 'down')) {
       return reply.code(400).send({ error: 'id and direction (up|down) are required' })
     }
-    const current = db.prepare(`SELECT id, provider, priority FROM provider_keys WHERE id = ?`).get(keyId) as
+    const current = (await db.prepare(`SELECT id, provider, priority FROM provider_keys WHERE id = ?`).get(keyId)) as
       | { id: string; provider: string; priority: number }
       | undefined
     if (!current) return reply.code(404).send({ error: 'Provider key not found' })
-    const group = db.prepare(
+    const group = (await db.prepare(
       `SELECT id, priority FROM provider_keys WHERE provider = ? ORDER BY COALESCE(priority, 100) ASC, created_at ASC, id ASC`,
-    ).all(current.provider) as Array<{ id: string; priority: number }>
+    ).all(current.provider)) as Array<{ id: string; priority: number }>
     const index = group.findIndex((row) => row.id === keyId)
     const otherIndex = direction === 'up' ? index - 1 : index + 1
     if (index < 0 || otherIndex < 0 || otherIndex >= group.length) return { ok: true, moved: false }
     const reordered = group.slice()
     const [moved] = reordered.splice(index, 1)
     reordered.splice(otherIndex, 0, moved)
-    const tx = db.transaction(() => {
-      const update = db.prepare(`UPDATE provider_keys SET priority = ? WHERE id = ?`)
-      reordered.forEach((row, orderIndex) => update.run((orderIndex + 1) * 10, row.id))
+    const tx = db.transaction(async () => {
+      for (let orderIndex = 0; orderIndex < reordered.length; orderIndex += 1) {
+        await db.prepare(`UPDATE provider_keys SET priority = ? WHERE id = ?`).run((orderIndex + 1) * 10, reordered[orderIndex].id)
+      }
     })
-    tx()
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await tx()
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'provider_key.moved', keyId, JSON.stringify({ direction, swapWith: group[otherIndex].id }), nowIso(),
     )
     return { ok: true, moved: true }
   })
 
   app.delete<{ Params: { id: string } }>('/api/admin/providers/keys/:id', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
-    deleteProviderKey(request.params.id)
-    db.prepare(
+    await deleteProviderKey(request.params.id)
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(id('audit'), actor.email, 'provider_key.deleted', request.params.id, '{}', nowIso())
     return listProviderKeys()
   })
 
   app.post('/api/admin/providers/sync', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     return syncAllProviderKeys()
   })
 
   app.post<{ Params: { id: string } }>('/api/admin/providers/keys/:id/sync', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     const synced = await syncProviderKey(request.params.id)
     if (!synced) return reply.code(404).send({ error: 'Key not found' })
-    return { key: publicProviderKey(synced), ...providerBalanceTotals() }
+    return { key: publicProviderKey(synced), ...(await providerBalanceTotals()) }
   })
 
   app.get<{ Querystring: { category?: string; upstreamProvider?: string } }>('/api/admin/providers/catalog', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     const category = request.query.category as ModelCategory
     const rawUpstream = String(request.query.upstreamProvider ?? '').trim()
     const upstreamProvider = isUpstreamProvider(rawUpstream) ? rawUpstream : 'apinex'
@@ -2129,39 +2425,43 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.patch<{ Params: { id: string }; Body: { status?: string } }>('/api/admin/providers/:id', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
-    db.prepare('UPDATE provider_accounts SET status = ? WHERE id = ?').run(request.body.status, request.params.id)
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('UPDATE provider_accounts SET status = ? WHERE id = ?').run(request.body.status, request.params.id)
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'provider.updated', request.params.id, JSON.stringify({ status: request.body.status }), nowIso(),
     )
     return { ok: true }
   })
 
   app.get('/api/admin/models', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     const { getModelStatusMap, getModelStatusMeta, refreshAllModelStatuses, rematchCachedStatuses } =
       await import('./modelStatusPoller.js')
     if (!getModelStatusMeta().checkedAt) await refreshAllModelStatuses(true)
     else rematchCachedStatuses()
     const health = getModelStatusMap()
     const healthCheckedAt = getModelStatusMeta().checkedAt
-    const models = db.prepare(`
-      SELECT m.*, p.input_multiplier AS inputMultiplier, p.output_multiplier AS outputMultiplier
-      FROM model_catalog m LEFT JOIN pricing_rules p ON p.model_id = m.id
-      ORDER BY COALESCE(m.sort_order, 0) ASC, m.name ASC
-    `).all() as Array<Record<string, unknown> & { tags_json: string; provider: string; sort_order?: number; name: string; id: string }>
-    const routesForModel = db.prepare(`
-      SELECT position, upstream_provider, upstream_id
-      FROM model_upstream_routes WHERE model_id = ? ORDER BY position ASC
-    `)
+    const [models, allRoutes] = await Promise.all([
+      db.prepare(`
+        SELECT m.*, p.input_multiplier AS inputMultiplier, p.output_multiplier AS outputMultiplier
+        FROM model_catalog m LEFT JOIN pricing_rules p ON p.model_id = m.id
+        ORDER BY COALESCE(m.sort_order, 0) ASC, m.name ASC
+      `).all() as Promise<Array<Record<string, unknown> & { tags_json: string; provider: string; sort_order?: number; name: string; id: string }>>,
+      db.prepare(`
+        SELECT model_id, position, upstream_provider, upstream_id
+        FROM model_upstream_routes ORDER BY position ASC
+      `).all() as Promise<Array<{ model_id: string; position: number; upstream_provider: string; upstream_id: string }>>,
+    ])
+    const routesByModel = new Map<string, Array<{ position: number; upstream_provider: string; upstream_id: string }>>()
+    for (const r of allRoutes) {
+      const list = routesByModel.get(r.model_id) ?? []
+      list.push({ position: r.position, upstream_provider: r.upstream_provider, upstream_id: r.upstream_id })
+      routesByModel.set(r.model_id, list)
+    }
     return {
       models: models.map((model) => {
-        const routes = routesForModel.all(model.id) as Array<{
-          position: number
-          upstream_provider: string
-          upstream_id: string
-        }>
+        const routes = routesByModel.get(model.id) ?? []
         // The gateway resolves the effective upstream from model_upstream_routes
         // (position 1). Reflect that here so the admin table never shows a stale
         // model_catalog.upstream_id after direct DB edits or route changes.
@@ -2189,10 +2489,10 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string }; Body: { status?: 'live' | 'partial' | 'unavailable' | 'auto' } }>(
     '/api/admin/models/:id/set-status',
     async (request, reply) => {
-      const actor = requireAuth(request, reply)
+      const actor = await requireAuth(request, reply)
       if (!actor) return
       const modelId = request.params.id
-      const model = db.prepare(`SELECT id FROM model_catalog WHERE id = ?`).get(modelId) as { id: string } | undefined
+      const model = (await db.prepare(`SELECT id FROM model_catalog WHERE id = ?`).get(modelId)) as { id: string } | undefined
       if (!model) return reply.code(404).send({ error: 'Model not found' })
       const raw = String(request.body?.status ?? '').trim().toLowerCase()
       if (!['live', 'partial', 'unavailable', 'auto'].includes(raw)) {
@@ -2200,7 +2500,7 @@ export async function registerRoutes(app: FastifyInstance) {
       }
       const { setModelHealthOverride } = await import('./modelStatusPoller.js')
       const applied = setModelHealthOverride(modelId, raw === 'auto' ? null : (raw as 'live' | 'partial' | 'unavailable'))
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(id('audit'), actor.email, 'model.health_override', modelId, JSON.stringify({ status: raw }), nowIso())
       return { ok: true, id: modelId, health: applied ?? 'auto' }
@@ -2208,10 +2508,10 @@ export async function registerRoutes(app: FastifyInstance) {
   )
 
   app.post<{ Params: { id: string } }>('/api/admin/models/:id/refresh-status', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
-    const model = db
+    if (!(await requireAuth(request, reply))) return
+    const model = (await db
       .prepare(`SELECT id, upstream_provider FROM model_catalog WHERE id = ?`)
-      .get(request.params.id) as { id: string; upstream_provider: string | null } | undefined
+      .get(request.params.id)) as { id: string; upstream_provider: string | null } | undefined
     if (!model) return reply.code(404).send({ error: 'Model not found' })
 
     const { refreshModelStatuses, rematchCachedStatuses, getModelStatusMap, getModelStatusMeta } =
@@ -2226,7 +2526,7 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post<{ Body: { id?: string; direction?: 'up' | 'down'; providerFilter?: string } }>('/api/admin/models/reorder', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const modelId = String(request.body.id ?? '').trim()
     const direction = request.body.direction
@@ -2235,17 +2535,17 @@ export async function registerRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: 'id and direction (up|down) are required' })
     }
 
-    const current = db
+    const current = (await db
       .prepare(
         `SELECT id, provider, name, COALESCE(sort_order, 0) AS sort_order
          FROM model_catalog WHERE id = ?`,
       )
-      .get(modelId) as { id: string; provider: string; name: string; sort_order: number } | undefined
+      .get(modelId)) as { id: string; provider: string; name: string; sort_order: number } | undefined
     if (!current) return reply.code(404).send({ error: 'Model not found' })
 
     const catalog = (
       providerFilter
-        ? db
+        ? await db
             .prepare(
               `SELECT id, provider, name, COALESCE(sort_order, 0) AS sort_order
                FROM model_catalog
@@ -2253,7 +2553,7 @@ export async function registerRoutes(app: FastifyInstance) {
                ORDER BY COALESCE(sort_order, 0) ASC, name ASC`,
             )
             .all(providerFilter)
-        : db
+        : await db
             .prepare(
               `SELECT id, provider, name, COALESCE(sort_order, 0) AS sort_order
                FROM model_catalog
@@ -2272,12 +2572,13 @@ export async function registerRoutes(app: FastifyInstance) {
     const [moved] = reordered.splice(index, 1)
     reordered.splice(swapWith, 0, moved)
 
-    db.transaction(() => {
-      const update = db.prepare(`UPDATE model_catalog SET sort_order = ? WHERE id = ?`)
-      reordered.forEach((row, orderIndex) => update.run((orderIndex + 1) * 10, row.id))
+    await db.transaction(async () => {
+      for (let orderIndex = 0; orderIndex < reordered.length; orderIndex += 1) {
+        await db.prepare(`UPDATE model_catalog SET sort_order = ? WHERE id = ?`).run((orderIndex + 1) * 10, reordered[orderIndex].id)
+      }
     })()
 
-    db.prepare(
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(
       id('audit'),
@@ -2296,7 +2597,7 @@ export async function registerRoutes(app: FastifyInstance) {
       routes?: Array<{ upstreamProvider?: string; upstreamId?: string }>
     }
   }>('/api/admin/models/bulk-free-routes', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const body = request.body ?? {}
     if (!Array.isArray(body.routes) || body.routes.length === 0) {
@@ -2316,26 +2617,31 @@ export async function registerRoutes(app: FastifyInstance) {
     }
 
     const primary = cleanRoutes[0]
-    const freeModels = db.prepare(`SELECT id FROM model_catalog WHERE provider = 'Free'`).all() as Array<{ id: string }>
+    const freeModels = (await db.prepare(`SELECT id FROM model_catalog WHERE provider = 'Free'`).all()) as Array<{ id: string }>
     if (freeModels.length === 0) {
       return reply.send({ success: true, count: 0 })
     }
 
-    db.transaction(() => {
-      db.prepare(`UPDATE model_catalog SET upstream_provider = ?, upstream_id = ? WHERE provider = 'Free'`).run(
+    await db.transaction(async () => {
+      await db.prepare(`UPDATE model_catalog SET upstream_provider = ?, upstream_id = ? WHERE provider = 'Free'`).run(
         primary.provider,
         primary.modelId,
       )
-      db.prepare(`DELETE FROM model_upstream_routes WHERE model_id IN (SELECT id FROM model_catalog WHERE provider = 'Free')`).run()
-      const insertRoute = db.prepare(`INSERT INTO model_upstream_routes (model_id, position, upstream_provider, upstream_id) VALUES (?, ?, ?, ?)`)
+      await db.prepare(`DELETE FROM model_upstream_routes WHERE model_id IN (SELECT id FROM model_catalog WHERE provider = 'Free')`).run()
       for (const model of freeModels) {
-        cleanRoutes.forEach((route, index) => {
-          insertRoute.run(model.id, index + 1, route.provider, route.modelId)
-        })
+        for (let index = 0; index < cleanRoutes.length; index += 1) {
+          const route = cleanRoutes[index]
+          await db.prepare(`INSERT INTO model_upstream_routes (model_id, position, upstream_provider, upstream_id) VALUES (?, ?, ?, ?)`).run(
+            model.id,
+            index + 1,
+            route.provider,
+            route.modelId,
+          )
+        }
       }
     })()
 
-    db.prepare(
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(
       id('audit'),
@@ -2350,11 +2656,11 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post('/api/admin/models/import-apinex', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
       const result = await importApinexCatalogModels()
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -2389,11 +2695,11 @@ export async function registerRoutes(app: FastifyInstance) {
       tags?: string[]
     }
   }>('/api/admin/models/*', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const modelId = decodeURIComponent(request.params['*'] ?? '').trim()
     if (!modelId) return reply.code(400).send({ error: 'Model id required' })
-    const current = db.prepare(`SELECT * FROM model_catalog WHERE id = ?`).get(modelId) as Record<string, unknown> | undefined
+    const current = (await db.prepare(`SELECT * FROM model_catalog WHERE id = ?`).get(modelId)) as Record<string, unknown> | undefined
     if (!current) return reply.code(404).send({ error: 'Model not found' })
     const body = request.body ?? {}
     if (body.id !== undefined && (typeof body.id !== 'string' || !isValidModelId(body.id.trim()))) {
@@ -2402,7 +2708,7 @@ export async function registerRoutes(app: FastifyInstance) {
     const nextModelId = typeof body.id === 'string' && body.id.trim() ? body.id.trim() : modelId
     if (!isValidModelId(nextModelId)) return reply.code(400).send({ error: 'Invalid model id' })
     if (nextModelId !== modelId) {
-      const duplicate = db.prepare(`SELECT 1 FROM model_catalog WHERE id = ?`).get(nextModelId)
+      const duplicate = await db.prepare(`SELECT 1 FROM model_catalog WHERE id = ?`).get(nextModelId)
       if (duplicate) return reply.code(409).send({ error: 'A model with this id already exists' })
     }
     const nextProvider = typeof body.provider === 'string' && body.provider.trim() ? body.provider.trim() : String(current.provider)
@@ -2414,12 +2720,12 @@ export async function registerRoutes(app: FastifyInstance) {
     const nextContext = typeof body.contextWindow === 'string' && body.contextWindow.trim() ? body.contextWindow.trim() : String(current.context_window)
     const nextUpstreamId = typeof body.upstreamId === 'string' && body.upstreamId.trim() ? body.upstreamId.trim() : String(current.upstream_id ?? current.id)
     const nextUpstreamProvider = typeof body.upstreamProvider === 'string' && body.upstreamProvider.trim() ? body.upstreamProvider.trim() : String(current.upstream_provider ?? 'apinex')
-    const existingRoutes = db.prepare(`
+    const existingRoutes = (await db.prepare(`
       SELECT upstream_provider as provider, upstream_id as modelId
       FROM model_upstream_routes
       WHERE model_id = ?
       ORDER BY position ASC
-    `).all(modelId) as Array<{ provider: string; modelId: string }>
+    `).all(modelId)) as Array<{ provider: string; modelId: string }>
 
     const nextRoutes = Array.isArray(body.upstreamRoutes)
       ? body.upstreamRoutes
@@ -2452,49 +2758,55 @@ export async function registerRoutes(app: FastifyInstance) {
           : providerForTokenWeight(weight, primaryRoute.modelId, nextProvider)
     const status = body.status === 'paused' ? 'paused' : body.status === 'active' ? 'active' : String(current.status)
     const tags = Array.isArray(body.tags) ? body.tags : safeParseTags(current.tags_json)
-    const pricingRule = db.prepare(`SELECT id, active FROM pricing_rules WHERE model_id = ?`).get(modelId) as { id: string; active: number } | undefined
-    const updateModel = db.prepare(`UPDATE model_catalog SET id = ?, upstream_id = ?, upstream_provider = ?, name = ?, provider = ?, context_window = ?, input_price_micros = ?, output_price_micros = ?, token_weight = ?, status = ?, tags_json = ? WHERE id = ?`)
-    const insertPricing = db.prepare(`INSERT INTO pricing_rules (id, model_id, input_multiplier, output_multiplier, active, updated_at) VALUES (?, ?, ?, ?, ?, ?)`)
-    db.transaction(() => {
+    const pricingRule = (await db.prepare(`SELECT id, active FROM pricing_rules WHERE model_id = ?`).get(modelId)) as { id: string; active: number } | undefined
+    await db.transaction(async () => {
       // pricing_rules and model_upstream_routes have foreign keys to model_catalog(id)
       // without ON UPDATE CASCADE, so clean up dependent rows BEFORE updating model_catalog(id)
       // to avoid FOREIGN KEY constraint failures when a model id is renamed.
       if (pricingRule) {
-        db.prepare(`DELETE FROM pricing_rules WHERE id = ?`).run(pricingRule.id)
+        await db.prepare(`DELETE FROM pricing_rules WHERE id = ?`).run(pricingRule.id)
       }
-      db.prepare('DELETE FROM model_upstream_routes WHERE model_id = ?').run(modelId)
+      await db.prepare('DELETE FROM model_upstream_routes WHERE model_id = ?').run(modelId)
 
-      updateModel.run(
+      await db.prepare(`UPDATE model_catalog SET id = ?, upstream_id = ?, upstream_provider = ?, name = ?, provider = ?, context_window = ?, input_price_micros = ?, output_price_micros = ?, token_weight = ?, status = ?, tags_json = ? WHERE id = ?`).run(
         nextModelId, primaryRoute.modelId, primaryRoute.provider, nextName, storedProvider, nextContext,
         inputMicros,
         outputMicros,
         weight, status, JSON.stringify(tags), modelId,
       )
+      const insertPricingSql = `INSERT INTO pricing_rules (id, model_id, input_multiplier, output_multiplier, active, updated_at) VALUES (?, ?, ?, ?, ?, ?)`
       if (pricingRule) {
-        insertPricing.run(pricingRule.id, nextModelId, weight, weight, pricingRule.active, nowIso())
+        await db.prepare(insertPricingSql).run(pricingRule.id, nextModelId, weight, weight, pricingRule.active, nowIso())
       } else {
-        insertPricing.run(id('price'), nextModelId, weight, weight, 1, nowIso())
+        await db.prepare(insertPricingSql).run(id('price'), nextModelId, weight, weight, 1, nowIso())
       }
 
-      const insertRoute = db.prepare(`INSERT INTO model_upstream_routes (model_id, position, upstream_provider, upstream_id) VALUES (?, ?, ?, ?)`)
-      nextRoutes.forEach((route, index) => insertRoute.run(nextModelId, index + 1, route.provider, route.modelId))
+      for (let index = 0; index < nextRoutes.length; index += 1) {
+        const route = nextRoutes[index]
+        await db.prepare(`INSERT INTO model_upstream_routes (model_id, position, upstream_provider, upstream_id) VALUES (?, ?, ?, ?)`).run(
+          nextModelId,
+          index + 1,
+          route.provider,
+          route.modelId,
+        )
+      }
     })()
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'model.updated', nextModelId, JSON.stringify(request.body), nowIso(),
     )
     return { ok: true, id: nextModelId }
   })
 
   app.delete<{ Params: { '*': string } }>('/api/admin/models/*', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const modelId = decodeURIComponent(request.params['*'] ?? '').trim()
     if (!modelId) return reply.code(400).send({ error: 'Model id required' })
-    const existing = db.prepare('SELECT id FROM model_catalog WHERE id = ?').get(modelId)
+    const existing = await db.prepare('SELECT id FROM model_catalog WHERE id = ?').get(modelId)
     if (!existing) return reply.code(404).send({ error: 'Model not found' })
-    db.prepare('DELETE FROM pricing_rules WHERE model_id = ?').run(modelId)
-    db.prepare('DELETE FROM model_catalog WHERE id = ?').run(modelId)
-    db.prepare(
+    await db.prepare('DELETE FROM pricing_rules WHERE model_id = ?').run(modelId)
+    await db.prepare('DELETE FROM model_catalog WHERE id = ?').run(modelId)
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(id('audit'), actor.email, 'model.deleted', modelId, '{}', nowIso())
     return { ok: true }
@@ -2516,7 +2828,7 @@ export async function registerRoutes(app: FastifyInstance) {
       tags?: string[]
     }
   }>('/api/admin/models', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const modelId = request.body.id?.trim()
     const upstreamId = (request.body.upstreamId?.trim() || modelId) ?? ''
@@ -2543,7 +2855,7 @@ export async function registerRoutes(app: FastifyInstance) {
     if (!Number.isFinite(tokenWeight) || tokenWeight < 0) {
       return reply.code(400).send({ error: 'tokenWeight must be 0 or a positive number' })
     }
-    const existing = db.prepare('SELECT id FROM model_catalog WHERE id = ?').get(modelId)
+    const existing = await db.prepare('SELECT id FROM model_catalog WHERE id = ?').get(modelId)
     if (existing) return reply.code(409).send({ error: 'Model already exists' })
     const createdAt = nowIso()
     const isFree = provider.trim().toLowerCase() === 'free' || modelId.startsWith('free/')
@@ -2559,12 +2871,14 @@ export async function registerRoutes(app: FastifyInstance) {
           ? (familyFromUpstreamId(upstreamId) ?? provider)
           : providerForTokenWeight(weight, upstreamId, provider)
     const nextOrder =
-      (
-        db.prepare(`SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM model_catalog`).get() as {
-          n: number
-        }
-      ).n ?? 10
-    db.prepare(`
+      Number(
+        (
+          (await db.prepare(`SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM model_catalog`).get()) as {
+            n: number
+          }
+        )?.n,
+      ) || 10
+    await db.prepare(`
       INSERT INTO model_catalog
         (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at, upstream_id, upstream_provider, token_weight, sort_order)
       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)
@@ -2582,7 +2896,7 @@ export async function registerRoutes(app: FastifyInstance) {
       weight,
       nextOrder,
     )
-    db.prepare(`
+    await db.prepare(`
       INSERT INTO pricing_rules (id, model_id, input_multiplier, output_multiplier, active, updated_at)
       VALUES (?, ?, ?, ?, 1, ?)
     `).run(
@@ -2592,7 +2906,7 @@ export async function registerRoutes(app: FastifyInstance) {
       weight,
       createdAt,
     )
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'model.created', modelId, JSON.stringify(request.body), createdAt,
     )
     // Immediately pull an up-to-date health status for the new model instead of
@@ -2601,13 +2915,13 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.patch<{ Params: { '*': string }; Body: { tokenWeight?: number; dollarsPer1M?: number; inputDollarsPer1M?: number; outputDollarsPer1M?: number } }>('/api/admin/pricing/*', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const modelId = decodeURIComponent(request.params['*'] ?? '').trim()
     if (!modelId) return reply.code(400).send({ error: 'Model id required' })
-    const current = db
+    const current = (await db
       .prepare('SELECT upstream_id, provider FROM model_catalog WHERE id = ?')
-      .get(modelId) as { upstream_id: string | null; provider: string } | undefined
+      .get(modelId)) as { upstream_id: string | null; provider: string } | undefined
     if (!current) return reply.code(404).send({ error: 'Model not found' })
     const free = current.provider.trim().toLowerCase() === 'free' || modelId.startsWith('free/')
     if (free) {
@@ -2616,18 +2930,18 @@ export async function registerRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: 'tokenWeight must be 0 or a positive number' })
       }
       const weight = tokenWeight > 0 ? tokenWeight : 1
-      db.prepare('UPDATE model_catalog SET token_weight = ?, provider = ?, input_price_micros = 0, output_price_micros = 0 WHERE id = ?').run(
+      await db.prepare('UPDATE model_catalog SET token_weight = ?, provider = ?, input_price_micros = 0, output_price_micros = 0 WHERE id = ?').run(
         weight,
         'Free',
         modelId,
       )
-      db.prepare('UPDATE pricing_rules SET input_multiplier = ?, output_multiplier = ?, updated_at = ? WHERE model_id = ?').run(
+      await db.prepare('UPDATE pricing_rules SET input_multiplier = ?, output_multiplier = ?, updated_at = ? WHERE model_id = ?').run(
         weight,
         weight,
         nowIso(),
         modelId,
       )
-      db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
         id('audit'), actor.email, 'pricing.updated', modelId, JSON.stringify({ tokenWeight: weight }), nowIso(),
       )
       return { ok: true, tokenWeight: weight, provider: 'Free', dollarsPer1M: 0 }
@@ -2641,13 +2955,13 @@ export async function registerRoutes(app: FastifyInstance) {
     }
     const inputMicros = Math.round(inputPrice * 1_000_000)
     const outputMicros = Math.round(outputPrice * 1_000_000)
-    db.prepare(
+    await db.prepare(
       `UPDATE model_catalog
        SET input_price_micros = ?, output_price_micros = ?, token_weight = 0,
            status = CASE WHEN status = 'paused' THEN 'active' ELSE status END
        WHERE id = ?`,
     ).run(inputMicros, outputMicros, modelId)
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'pricing.updated', modelId, JSON.stringify({ inputDollarsPer1M: inputPrice, outputDollarsPer1M: outputPrice }), nowIso(),
     )
     return {
@@ -2661,63 +2975,70 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/admin/pricing/multiplier', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     const { getSetting } = await import('./db.js')
-    const multiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0')) || 5.0
-    const upstreamBaseUrl = getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL || 'https://api.apinex.bond/v1')
+    const [rawMult, upstreamBaseUrl] = await Promise.all([
+      getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0'),
+      getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL || 'https://api.apinex.bond/v1'),
+    ])
+    const multiplier = Number(rawMult) || 5.0
     return { multiplier, upstreamBaseUrl }
   })
 
   app.post<{ Body: { multiplier?: number; applyToAll?: boolean } }>('/api/admin/pricing/multiplier', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const multiplier = Number(request.body.multiplier)
     if (!Number.isFinite(multiplier) || multiplier < 1 || multiplier > 50) {
       return reply.code(400).send({ error: 'Multiplier must be between 1.0 and 50.0' })
     }
     const { getSetting, setSetting } = await import('./db.js')
-    const prevMultiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0')) || 5.0
-    setSetting('price_multiplier', String(multiplier))
-    setSetting('price_multiplier_env_synced', String(multiplier))
+    const prevMultiplier = Number(await getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0')) || 5.0
+    await setSetting('price_multiplier', String(multiplier))
+    await setSetting('price_multiplier_env_synced', String(multiplier))
 
     let updatedCount = 0
     if (request.body.applyToAll) {
       const { APINEX_CATALOG_DEFAULTS } = await import('./providerKeys.js')
-      const models = db
+      const models = (await db
         .prepare("SELECT id, provider, input_price_micros, output_price_micros FROM model_catalog WHERE LOWER(provider) != 'free' AND id NOT LIKE 'free/%'")
-        .all() as Array<{ id: string; provider: string; input_price_micros: number; output_price_micros: number }>
+        .all()) as Array<{ id: string; provider: string; input_price_micros: number; output_price_micros: number }>
       const ratio = prevMultiplier > 0 ? multiplier / prevMultiplier : 1
       for (const m of models) {
         const spec = APINEX_CATALOG_DEFAULTS[m.id]
         if (spec) {
           const inMicros = Math.round(spec.dollarsPer1M * multiplier * 1_000_000)
           const outMicros = Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000)
-          db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id)
+          await db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id)
           updatedCount++
         } else if (ratio > 0 && ratio !== 1) {
           const inMicros = Math.max(0, Math.round((Number(m.input_price_micros) || 0) * ratio))
           const outMicros = Math.max(0, Math.round((Number(m.output_price_micros) || 0) * ratio))
-          db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id)
+          await db.prepare('UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?').run(inMicros, outMicros, m.id)
           updatedCount++
         }
       }
     }
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'pricing.multiplier_updated', 'global', JSON.stringify({ multiplier, applyToAll: request.body.applyToAll, updatedCount }), nowIso(),
     )
     return { ok: true, multiplier, updatedCount }
   })
 
   app.get('/api/admin/balances', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
+    const [transactions, minTopupCents] = await Promise.all([
+      db.prepare(`
+        SELECT t.*, u.name, u.email FROM balance_transactions t
+        JOIN users u ON u.id = t.user_id
+        ORDER BY datetime(t.created_at) DESC
+      `).all(),
+      getMinTopupCents(),
+    ])
     return {
-      transactions: db.prepare(`
-      SELECT t.*, u.name, u.email FROM balance_transactions t
-      JOIN users u ON u.id = t.user_id
-      ORDER BY datetime(t.created_at) DESC
-    `).all(),
+      transactions,
       settings: {
-        minTopupCents: getMinTopupCents(),
+        minTopupCents,
         telegramBonusEnabled: false,
         telegramBonusUsd: 0,
         telegramBonusTokens: 0,
@@ -2732,10 +3053,10 @@ export async function registerRoutes(app: FastifyInstance) {
   app.patch<{
     Body: { telegram?: string; x?: string; telegramSupport?: string }
   }>('/api/admin/settings/links', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const links = saveSiteLinks(request.body ?? {})
+      const links = await saveSiteLinks(request.body ?? {})
       return { ok: true, links }
     } catch (reason) {
       return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Invalid link' })
@@ -2743,15 +3064,15 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.patch<{ Body: { minTopupDollars?: number } }>('/api/admin/settings/billing', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const dollars = Number(request.body.minTopupDollars)
     if (!Number.isFinite(dollars) || dollars < 1) {
       return reply.code(400).send({ error: 'Minimum top-up must be at least $1' })
     }
     const cents = Math.round(dollars * 100)
-    setSetting('min_topup_cents', String(cents))
-    db.prepare(
+    await setSetting('min_topup_cents', String(cents))
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(
       id('audit'),
@@ -2767,7 +3088,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get<{
     Querystring: { q?: string; period?: string; from?: string; to?: string }
   }>('/api/admin/statistics', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     try {
       return await buildAdminStatisticsOffThread({
         q: request.query?.q,
@@ -2785,7 +3106,7 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { window?: string } }>(
     '/api/admin/statistics/models',
     async (request, reply) => {
-      if (!requireAuth(request, reply)) return
+      if (!(await requireAuth(request, reply))) return
       try {
         return await buildModelUsageStatsOffThread({ window: request.query?.window })
       } catch (reason) {
@@ -2798,11 +3119,17 @@ export async function registerRoutes(app: FastifyInstance) {
 
 
   app.get('/api/admin/settings', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
-    const referral = getReferralSettings()
+    if (!(await requireAuth(request, reply))) return
+    const [referral, minTopupCents, fairness, links, subscriptionSettings] = await Promise.all([
+      getReferralSettings(),
+      getMinTopupCents(),
+      getGatewayFairnessSettings(),
+      getSiteLinks(),
+      getSubscriptionSettings(),
+    ])
     return {
       billing: {
-        minTopupCents: getMinTopupCents(),
+        minTopupCents,
       },
       telegram: {
         enabled: false,
@@ -2817,10 +3144,10 @@ export async function registerRoutes(app: FastifyInstance) {
         referrerRewardUsd: referral.referrerRewardCents / 100,
         refereeRewardUsd: referral.refereeRewardCents / 100,
       },
-      fairness: getGatewayFairnessSettings(),
-      links: getSiteLinks(),
+      fairness,
+      links,
       subscriptions: {
-        ...getSubscriptionSettings(),
+        ...subscriptionSettings,
         payMethods: subscriptionPayMethods(),
         solanaConfigured: subscriptionSolanaPayConfigured(),
       },
@@ -2843,7 +3170,7 @@ export async function registerRoutes(app: FastifyInstance) {
       }>
     }
   }>('/api/admin/settings/subscriptions', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
       const plans = request.body?.plans?.map((plan) => {
@@ -2882,12 +3209,12 @@ export async function registerRoutes(app: FastifyInstance) {
         }
       }
 
-      const settings = updateSubscriptionSettings({
+      const settings = await updateSubscriptionSettings({
         freeDailyTokens: request.body?.freeDailyTokens,
         plans,
       })
 
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -2906,12 +3233,17 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/admin/subscriptions', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     try {
+      const [settings, stats, active] = await Promise.all([
+        getSubscriptionSettings(),
+        getAdminSubscriptionStats(),
+        getAdminActiveSubscriptions(100),
+      ])
       return {
-        settings: getSubscriptionSettings(),
-        stats: getAdminSubscriptionStats(),
-        active: getAdminActiveSubscriptions(100),
+        settings,
+        stats,
+        active,
         payMethods: subscriptionPayMethods(),
         solanaConfigured: subscriptionSolanaPayConfigured(),
       }
@@ -2927,18 +3259,18 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { recipient?: string; plan?: string } }>(
     '/api/admin/subscriptions/grant',
     async (request, reply) => {
-      const actor = requireAuth(request, reply)
+      const actor = await requireAuth(request, reply)
       if (!actor) return
       const recipientRaw = String(request.body?.recipient ?? '').trim()
       const planKey = String(request.body?.plan ?? '').trim()
       if (!recipientRaw) return reply.code(400).send({ error: 'Recipient is required' })
       if (!isSubscriptionPlanKey(planKey)) return reply.code(400).send({ error: 'Invalid plan' })
 
-      const target = resolveAdminRecipient(recipientRaw)
+      const target = await resolveAdminRecipient(recipientRaw)
       if (!target.ok) return reply.code(target.status).send({ error: target.error })
 
       try {
-        const activated = activateSubscription({
+        const activated = await activateSubscription({
           userId: target.userId,
           planKey,
           source: 'admin',
@@ -2946,7 +3278,7 @@ export async function registerRoutes(app: FastifyInstance) {
           // Comped grants must not inflate revenue reporting.
           priceCents: 0,
         })
-        db.prepare(
+        await db.prepare(
           'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
         ).run(
           id('audit'),
@@ -2968,19 +3300,19 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { recipient?: string } }>(
     '/api/admin/subscriptions/revoke',
     async (request, reply) => {
-      const actor = requireAuth(request, reply)
+      const actor = await requireAuth(request, reply)
       if (!actor) return
       const recipientRaw = String(request.body?.recipient ?? '').trim()
       if (!recipientRaw) return reply.code(400).send({ error: 'Recipient is required' })
 
-      const target = resolveAdminRecipient(recipientRaw)
+      const target = await resolveAdminRecipient(recipientRaw)
       if (!target.ok) return reply.code(target.status).send({ error: target.error })
 
-      const result = revokeActiveSubscription(target.userId)
+      const result = await revokeActiveSubscription(target.userId)
       if (!result.revoked) {
         return reply.code(404).send({ error: 'That user has no active subscription' })
       }
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -2995,13 +3327,13 @@ export async function registerRoutes(app: FastifyInstance) {
   )
 
   app.get('/api/admin/fairness/queue', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     return dispatchQueueStats()
   })
 
   app.get('/api/admin/rpm', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
-    return { plans: getRpmCatalog(), cryptoEnabled: false }
+    if (!(await requireAuth(request, reply))) return
+    return { plans: await getRpmCatalog(), cryptoEnabled: false }
   })
 
   app.patch<{
@@ -3009,12 +3341,12 @@ export async function registerRoutes(app: FastifyInstance) {
       plans?: Array<{ key?: string; rpm?: number; priceUsd?: number; priceCents?: number; enabled?: boolean }>
     }
   }>('/api/admin/rpm', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const raw = request.body?.plans
     if (!Array.isArray(raw) || raw.length === 0) return reply.code(400).send({ error: 'No RPM plans provided' })
     try {
-      const plans = saveRpmCatalog(
+      const plans = await saveRpmCatalog(
         raw
           .filter((plan) => plan.key === 'free' || plan.key === 'standard' || plan.key === 'high' || plan.key === 'custom')
           .map((plan) => ({
@@ -3029,7 +3361,7 @@ export async function registerRoutes(app: FastifyInstance) {
                   : undefined,
           })),
       )
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(id('audit'), actor.email, 'settings.rpm_updated', 'rpm', JSON.stringify(plans), nowIso())
       return { ok: true, plans }
@@ -3041,18 +3373,18 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post<{ Body: { recipient?: string; rpm?: number | null; note?: string } }>(
     '/api/admin/rpm/grant',
     async (request, reply) => {
-      const actor = requireAuth(request, reply)
+      const actor = await requireAuth(request, reply)
       if (!actor) return
       const recipientRaw = String(request.body?.recipient ?? '').trim()
       if (!recipientRaw) return reply.code(400).send({ error: 'Recipient is required' })
-      const target = resolveAdminRecipient(recipientRaw)
+      const target = await resolveAdminRecipient(recipientRaw)
       if (!target.ok) return reply.code(target.status).send({ error: target.error })
       const rpm = request.body?.rpm == null || request.body.rpm === 0 ? null : Number(request.body.rpm)
       if (rpm != null && (!Number.isFinite(rpm) || rpm < 1 || rpm > 600)) {
         return reply.code(400).send({ error: 'RPM must be between 1 and 600' })
       }
-      const granted = setUserRpmGrant(target.userId, rpm, request.body?.note ?? `admin:${actor.email}`)
-      db.prepare(
+      const granted = await setUserRpmGrant(target.userId, rpm, request.body?.note ?? `admin:${actor.email}`)
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -3062,7 +3394,7 @@ export async function registerRoutes(app: FastifyInstance) {
         JSON.stringify({ recipient: recipientRaw, rpm: granted }),
         nowIso(),
       )
-      return { ok: true, rpm: adminRpmUser(target.userId) }
+      return { ok: true, rpm: await adminRpmUser(target.userId) }
     },
   )
 
@@ -3073,7 +3405,7 @@ export async function registerRoutes(app: FastifyInstance) {
       subscriberPriority?: boolean
     }
   }>('/api/admin/settings/fairness', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const body = request.body ?? {}
     if (
@@ -3091,12 +3423,12 @@ export async function registerRoutes(app: FastifyInstance) {
         return reply.code(400).send({ error: `${field} must be between 1 and 600` })
       }
     }
-    const settings = setGatewayFairnessSettings({
+    const settings = await setGatewayFairnessSettings({
       rpmFree: body.rpmFree,
       rpmSubscription: body.rpmSubscription,
       subscriberPriority: body.subscriberPriority,
     })
-    db.prepare(
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(
       id('audit'),
@@ -3119,21 +3451,21 @@ export async function registerRoutes(app: FastifyInstance) {
       refereeRewardXp?: number
     }
   }>('/api/admin/settings/referral', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const current = getReferralSettings()
+      const current = await getReferralSettings()
       const minPurchaseCents =
         request.body.minPurchaseDollars !== undefined
           ? Math.round(Number(request.body.minPurchaseDollars) * 100)
           : current.minPurchaseCents
-      const settings = setReferralSettings({
+      const settings = await setReferralSettings({
         enabled: request.body.enabled ?? current.enabled,
         minPurchaseCents,
         referrerRewardUsd: request.body.referrerRewardUsd,
         refereeRewardUsd: request.body.refereeRewardUsd,
       })
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -3152,10 +3484,11 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/admin/promos', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
+    const [promos, subSettings] = await Promise.all([listPromoCodes(), getSubscriptionSettings()])
     return {
-      promos: listPromoCodes(),
-      plans: getSubscriptionSettings().plans,
+      promos,
+      plans: subSettings.plans,
     }
   })
 
@@ -3183,10 +3516,10 @@ export async function registerRoutes(app: FastifyInstance) {
       status?: string
     }
   }>('/api/admin/promos', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const promo = createPromoCode({
+      const promo = await createPromoCode({
         code: request.body.code ?? '',
         type: request.body.type,
         planKey: request.body.planKey,
@@ -3208,7 +3541,7 @@ export async function registerRoutes(app: FastifyInstance) {
         createdBy: actor.email,
         status: request.body.status === 'disabled' ? 'disabled' : 'active',
       })
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -3259,10 +3592,10 @@ export async function registerRoutes(app: FastifyInstance) {
       status?: string
     }
   }>('/api/admin/promos/:id', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     try {
-      const promo = updatePromoCode(request.params.id, {
+      const promo = await updatePromoCode(request.params.id, {
         code: request.body.code ?? '',
         type: request.body.type,
         planKey: request.body.planKey,
@@ -3283,7 +3616,7 @@ export async function registerRoutes(app: FastifyInstance) {
         note: request.body.note ?? '',
         status: request.body.status === 'disabled' ? 'disabled' : 'active',
       })
-      db.prepare(
+      await db.prepare(
         'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       ).run(
         id('audit'),
@@ -3310,25 +3643,25 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.delete<{ Params: { id: string } }>('/api/admin/promos/:id', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
-    const ok = deletePromoCode(request.params.id)
+    const ok = await deletePromoCode(request.params.id)
     if (!ok) return reply.code(404).send({ error: 'Promo not found' })
-    db.prepare(
+    await db.prepare(
       'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(id('audit'), actor.email, 'promo.deleted', request.params.id, '{}', nowIso())
     return { ok: true }
   })
 
   app.get('/api/admin/promos/generate', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     return { code: generatePromoCodeLocal(12) }
   })
 
   app.post<{ Body: { email?: string; userId?: string; amountUsd?: number; amountTokens?: number; note?: string } }>(
     '/api/admin/balances/adjust',
     async (request, reply) => {
-      const actor = requireAuth(request, reply)
+      const actor = await requireAuth(request, reply)
       if (!actor) return
       // Balance is adjusted in USD (min $0.01, no upper cap); legacy token clients convert at the fixed rate.
       const rawUsd = request.body.amountUsd != null ? Number(request.body.amountUsd) : Number(request.body.amountTokens ?? 0) / TOKENS_PER_USD
@@ -3344,7 +3677,7 @@ export async function registerRoutes(app: FastifyInstance) {
       let userId = request.body.userId?.trim() || ''
       const email = request.body.email?.trim().toLowerCase()
       if (!userId && email) {
-        const row = db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string } | undefined
+        const row = (await db.prepare('SELECT id FROM users WHERE email = ?').get(email)) as { id: string } | undefined
         if (!row) return reply.code(404).send({ error: 'User not found for that email' })
         userId = row.id
       }
@@ -3352,19 +3685,19 @@ export async function registerRoutes(app: FastifyInstance) {
 
       const amountCents = Math.round((amountTokens / TOKENS_PER_USD) * 100)
       try {
-        const transaction = db.transaction(() => {
-          const current = db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(userId) as { balance_tokens: number } | undefined
+        const transaction = db.transaction(async () => {
+          const current = (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(userId)) as { balance_tokens: number } | undefined
           if (!current) throw new Error('User not found')
           if (amountTokens < 0 && (current.balance_tokens + amountTokens) < 0) {
             throw new Error('Balance adjustment cannot drive balance below zero')
           }
-          db.prepare('UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?').run(amountTokens, userId)
-          db.prepare(
+          await db.prepare('UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?').run(amountTokens, userId)
+          await db.prepare(
             `INSERT INTO balance_transactions
               (id, user_id, type, amount_cents, amount_tokens, note, status, created_at)
              VALUES (?, ?, 'adjustment', ?, ?, ?, 'completed', ?)`,
           ).run(id('txn'), userId, amountCents, amountTokens, note, nowIso())
-          db.prepare(
+          await db.prepare(
             'INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
           ).run(
             id('audit'),
@@ -3375,7 +3708,7 @@ export async function registerRoutes(app: FastifyInstance) {
             nowIso(),
           )
         })
-        transaction()
+        await transaction()
       } catch (err: any) {
         return reply.code(400).send({ error: err.message || 'Balance adjustment failed' })
       }
@@ -3384,43 +3717,45 @@ export async function registerRoutes(app: FastifyInstance) {
   )
 
   app.get('/api/admin/api-keys', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
-    return { keys: db.prepare(`
-      SELECT k.id, k.user_id, k.name, k.prefix, k.spend_limit_tokens, k.spent_tokens, k.status, k.created_at, k.last_used_at, u.name, u.email
-      FROM api_keys k JOIN users u ON u.id = k.user_id
-      WHERE k.status != 'revoked'
-      ORDER BY datetime(k.created_at) DESC
-    `).all() }
+    if (!(await requireAuth(request, reply))) return
+    return {
+      keys: await db.prepare(`
+        SELECT k.id, k.user_id, k.name, k.prefix, k.spend_limit_tokens, k.spent_tokens, k.status, k.created_at, k.last_used_at, u.name, u.email
+        FROM api_keys k JOIN users u ON u.id = k.user_id
+        WHERE k.status != 'revoked'
+        ORDER BY datetime(k.created_at) DESC
+      `).all(),
+    }
   })
 
   app.patch<{ Params: { id: string }; Body: { status?: string } }>('/api/admin/api-keys/:id', async (request, reply) => {
-    const actor = requireAuth(request, reply)
+    const actor = await requireAuth(request, reply)
     if (!actor) return
     const status = request.body.status?.trim()
     if (!status || !['active', 'suspended', 'revoked'].includes(status)) {
       return reply.code(400).send({ error: 'Status must be active, suspended, or revoked' })
     }
-    db.prepare('UPDATE api_keys SET status = ? WHERE id = ?').run(status, request.params.id)
-    db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    await db.prepare('UPDATE api_keys SET status = ? WHERE id = ?').run(status, request.params.id)
+    await db.prepare('INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
       id('audit'), actor.email, 'key.updated', request.params.id, JSON.stringify({ status }), nowIso(),
     )
     return { ok: true }
   })
 
   app.get<{ Querystring: { user?: string } }>('/api/admin/usage', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
+    if (!(await requireAuth(request, reply))) return
     const userQuery = String(request.query?.user ?? '').trim()
     let userWhere = ''
     const params: unknown[] = []
 
     if (userQuery) {
-      const user = db.prepare(`
+      const user = (await db.prepare(`
         SELECT id FROM users
         WHERE lower(email) = lower(?)
            OR id = ?
            OR CAST(display_id AS TEXT) = ?
         LIMIT 1
-      `).get(userQuery, userQuery, userQuery) as { id: string } | undefined
+      `).get(userQuery, userQuery, userQuery)) as { id: string } | undefined
 
       if (!user) {
         return { events: [], userNotFound: true }
@@ -3429,7 +3764,7 @@ export async function registerRoutes(app: FastifyInstance) {
       params.push(user.id)
     }
 
-    const rows = db.prepare(`
+    const rows = (await db.prepare(`
       SELECT e.*, u.name AS user_name, u.email, k.prefix AS key_prefix,
              COALESCE(m.token_weight, 1.0) AS model_weight
       FROM usage_events e 
@@ -3439,12 +3774,15 @@ export async function registerRoutes(app: FastifyInstance) {
       ${userWhere}
       ORDER BY e.created_at DESC
       LIMIT 500
-    `).all(...params) as Array<Record<string, unknown>>
+    `).all(...params)) as Array<Record<string, unknown>>
     // One pass for all events: getAdminUserAllowances is a full-table JOIN plus
     // a write transaction (expireDueSubscriptions), so calling it per event
     // (500×) would block the event loop for tens of seconds.
-    const allowances = getAdminUserAllowances()
-    const planPrices = new Map<string, number>(getSubscriptionSettings().plans.map((plan) => [plan.key as string, plan.priceCents]))
+    const [allowances, subSettings] = await Promise.all([
+      getAdminUserAllowances(),
+      getSubscriptionSettings(),
+    ])
+    const planPrices = new Map<string, number>(subSettings.plans.map((plan) => [plan.key as string, plan.priceCents]))
     return { events: rows.map((row) => {
       // Free-model allowance snapshot for the requester: live subscription plan
       // (with price) or the daily free tier, plus used/limit tokens.
@@ -3466,8 +3804,8 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.get('/api/admin/audit-logs', async (request, reply) => {
-    if (!requireAuth(request, reply)) return
-    return { logs: db.prepare('SELECT * FROM audit_logs ORDER BY datetime(created_at) DESC').all() }
+    if (!(await requireAuth(request, reply))) return
+    return { logs: await db.prepare('SELECT * FROM audit_logs ORDER BY datetime(created_at) DESC').all() }
   })
 
   await registerGatewayRoutes(app)

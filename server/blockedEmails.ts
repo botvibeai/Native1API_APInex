@@ -17,22 +17,22 @@ export function normalizeBlockedIdentity(value: string | null | undefined) {
   return canonicalizeEmail(value)
 }
 
-export function isEmailBlocked(email: string | null | undefined) {
+export async function isEmailBlocked(email: string | null | undefined) {
   const canonical = canonicalizeEmail(email)
   const raw = String(email ?? '').trim().toLowerCase()
   if (!canonical) return false
-  const row = db
+  const row = (await db
     .prepare(`SELECT 1 AS ok FROM blocked_emails WHERE email = ? OR email = ?`)
-    .get(canonical, raw) as { ok: number } | undefined
+    .get(canonical, raw)) as { ok: number } | undefined
   return Boolean(row)
 }
 
-export function blockEmail(email: string, reason = 'multiaccount') {
+export async function blockEmail(email: string, reason = 'multiaccount') {
   const canonical = canonicalizeEmail(email)
   if (!canonical) return
-  db.prepare(
-    `INSERT OR IGNORE INTO blocked_emails (email, reason, created_at) VALUES (?, ?, ?)`,
-  ).run(canonical, reason, nowIso())
+  await db
+    .prepare(`INSERT OR IGNORE INTO blocked_emails (email, reason, created_at) VALUES (?, ?, ?)`)
+    .run(canonical, reason, nowIso())
 }
 
 export const BLOCKED_EMAIL_MESSAGE = 'This email cannot be used to register.'

@@ -7,28 +7,36 @@ const DEFAULT_REFERRER_TOKENS = 1_000_000;
 const DEFAULT_REFEREE_TOKENS = 500_000;
 const DEFAULT_REFERRER_CENTS = 25;
 const DEFAULT_REFEREE_CENTS = 13;
-function centsFromSetting(key, legacyTokensKey, legacyDefault, fallbackCents) {
-    const storedCents = Number(getSetting(key, ''));
+async function centsFromSetting(key, legacyTokensKey, legacyDefault, fallbackCents) {
+    const storedCents = Number(await getSetting(key, ''));
     if (Number.isFinite(storedCents) && storedCents > 0)
         return Math.round(storedCents);
-    const legacyTokens = Number(getSetting(legacyTokensKey, String(legacyDefault)));
+    const legacyTokens = Number(await getSetting(legacyTokensKey, String(legacyDefault)));
     if (Number.isFinite(legacyTokens) && legacyTokens > 0) {
         return Math.max(1, Math.round((legacyTokens / 4_000_000) * 100));
     }
     return fallbackCents;
 }
-export function getReferralSettings() {
-    const enabled = getSetting('referral_enabled', '1') === '1';
-    const minRaw = Number(getSetting('referral_min_purchase_cents', String(DEFAULT_MIN_PURCHASE_CENTS)));
+export async function ensureReferralDefaults() {
+    if (!(await getSetting('referral_enabled'))) {
+        await setSetting('referral_enabled', '1');
+        await setSetting('referral_min_purchase_cents', String(DEFAULT_MIN_PURCHASE_CENTS));
+        await setSetting('referral_referrer_cents', String(DEFAULT_REFERRER_CENTS));
+        await setSetting('referral_referee_cents', String(DEFAULT_REFEREE_CENTS));
+    }
+}
+export async function getReferralSettings() {
+    const enabled = (await getSetting('referral_enabled', '1')) === '1';
+    const minRaw = Number(await getSetting('referral_min_purchase_cents', String(DEFAULT_MIN_PURCHASE_CENTS)));
     return {
         enabled,
         minPurchaseCents: Number.isFinite(minRaw) && minRaw >= 100 ? Math.round(minRaw) : DEFAULT_MIN_PURCHASE_CENTS,
-        referrerRewardCents: centsFromSetting('referral_referrer_cents', 'referral_referrer_tokens', DEFAULT_REFERRER_TOKENS, DEFAULT_REFERRER_CENTS),
-        refereeRewardCents: centsFromSetting('referral_referee_cents', 'referral_referee_tokens', DEFAULT_REFEREE_TOKENS, DEFAULT_REFEREE_CENTS),
+        referrerRewardCents: await centsFromSetting('referral_referrer_cents', 'referral_referrer_tokens', DEFAULT_REFERRER_TOKENS, DEFAULT_REFERRER_CENTS),
+        refereeRewardCents: await centsFromSetting('referral_referee_cents', 'referral_referee_tokens', DEFAULT_REFEREE_TOKENS, DEFAULT_REFEREE_CENTS),
     };
 }
-export function setReferralSettings(input) {
-    const current = getReferralSettings();
+export async function setReferralSettings(input) {
+    const current = await getReferralSettings();
     const enabled = input.enabled ?? current.enabled;
     const minPurchaseCents = Math.round(Number(input.minPurchaseCents ?? current.minPurchaseCents));
     const referrerRewardCents = Math.round(Number(input.referrerRewardUsd != null ? input.referrerRewardUsd * 100 : current.referrerRewardCents));
@@ -42,10 +50,10 @@ export function setReferralSettings(input) {
     if (!Number.isFinite(refereeRewardCents) || refereeRewardCents < 0) {
         throw new Error('Referee reward must be at least $0.00');
     }
-    setSetting('referral_enabled', enabled ? '1' : '0');
-    setSetting('referral_min_purchase_cents', String(minPurchaseCents));
-    setSetting('referral_referrer_cents', String(referrerRewardCents));
-    setSetting('referral_referee_cents', String(refereeRewardCents));
+    await setSetting('referral_enabled', enabled ? '1' : '0');
+    await setSetting('referral_min_purchase_cents', String(minPurchaseCents));
+    await setSetting('referral_referrer_cents', String(referrerRewardCents));
+    await setSetting('referral_referee_cents', String(refereeRewardCents));
     return getReferralSettings();
 }
 function randomReferralCode() {
@@ -56,8 +64,8 @@ function randomReferralCode() {
         out += alphabet[bytes[i] % alphabet.length];
     return out;
 }
-export function ensureUserReferralCode(userId) {
-    const row = db.prepare(`SELECT referral_code FROM users WHERE id = ?`).get(userId);
+export async function ensureUserReferralCode(userId) {
+    const row = (await db.prepare(`SELECT referral_code FROM users WHERE id = ?`).get(userId));
     if (!row)
         throw new Error('User not found');
     if (row.referral_code?.trim())
@@ -65,9 +73,9 @@ export function ensureUserReferralCode(userId) {
     for (let attempt = 0; attempt < 12; attempt += 1) {
         const code = randomReferralCode();
         try {
-            db.prepare(`UPDATE users SET referral_code = ? WHERE id = ? AND (referral_code IS NULL OR referral_code = '')`).run(code, userId);
-            const check = db.prepare(`SELECT referral_code FROM users WHERE id = ?`).get(userId);
-            if (check.referral_code)
+            await db.prepare(`UPDATE users SET referral_code = ? WHERE id = ? AND (referral_code IS NULL OR referral_code = '')`).run(code, userId);
+            const check = (await db.prepare(`SELECT referral_code FROM users WHERE id = ?`).get(userId));
+            if (check?.referral_code)
                 return check.referral_code;
         }
         catch {
@@ -76,38 +84,38 @@ export function ensureUserReferralCode(userId) {
     }
     throw new Error('Could not allocate referral code');
 }
-export function findReferrerIdByCode(code) {
+export async function findReferrerIdByCode(code) {
     const normalized = String(code ?? '')
         .trim()
         .toUpperCase();
     if (!normalized)
         return null;
-    const row = db
+    const row = (await db
         .prepare(`SELECT id FROM users WHERE upper(referral_code) = ? LIMIT 1`)
-        .get(normalized);
+        .get(normalized));
     return row?.id ?? null;
 }
 /** Bind referred_by once (signup or later code entry). */
-export function bindReferrerOnSignup(userId, refCode) {
-    const referrerId = findReferrerIdByCode(refCode);
+export async function bindReferrerOnSignup(userId, refCode) {
+    const referrerId = await findReferrerIdByCode(refCode);
     if (!referrerId)
         return null;
-    db.prepare(`UPDATE users SET referred_by = ? WHERE id = ? AND (referred_by IS NULL OR referred_by = '')`).run(referrerId, userId);
+    await db.prepare(`UPDATE users SET referred_by = ? WHERE id = ? AND (referred_by IS NULL OR referred_by = '')`).run(referrerId, userId);
     return referrerId;
 }
 /**
  * Apply a referral code from the in-app Rewards screen.
  * Codes stay the same; binding is one-time.
  */
-export function applyReferralCode(userId, rawCode) {
+export async function applyReferralCode(userId, rawCode) {
     const code = String(rawCode ?? '')
         .trim()
         .toUpperCase();
     if (!code)
         throw Object.assign(new Error('Enter a referral code'), { statusCode: 400 });
-    const user = db
+    const user = (await db
         .prepare(`SELECT id, referral_code, referred_by FROM users WHERE id = ?`)
-        .get(userId);
+        .get(userId));
     if (!user)
         throw Object.assign(new Error('User not found'), { statusCode: 404 });
     if (user.referred_by) {
@@ -121,14 +129,14 @@ export function applyReferralCode(userId, rawCode) {
     if (own && own === code) {
         throw Object.assign(new Error('You cannot use your own referral code'), { statusCode: 400 });
     }
-    const referrerId = findReferrerIdByCode(code);
+    const referrerId = await findReferrerIdByCode(code);
     if (!referrerId) {
         throw Object.assign(new Error('Referral code not found'), { statusCode: 404 });
     }
     if (referrerId === userId) {
         throw Object.assign(new Error('You cannot use your own referral code'), { statusCode: 400 });
     }
-    const updated = db
+    const updated = await db
         .prepare(`UPDATE users SET referred_by = ? WHERE id = ? AND (referred_by IS NULL OR referred_by = '')`)
         .run(referrerId, userId);
     if (!updated.changes) {
@@ -136,39 +144,39 @@ export function applyReferralCode(userId, rawCode) {
             statusCode: 400,
         });
     }
-    const referrer = db
+    const referrer = (await db
         .prepare(`SELECT referral_code FROM users WHERE id = ?`)
-        .get(referrerId);
+        .get(referrerId));
     // If the user already made a qualifying purchase, try to settle the one-time bonus now.
     let granted = { granted: false };
     try {
         const parts = [];
         const params = [];
-        if (tableExists('crypto_payments')) {
+        if (await tableExists('crypto_payments')) {
             parts.push(`SELECT id, amount_cents, credited_at FROM crypto_payments WHERE user_id = ? AND credited_at IS NOT NULL`);
             params.push(userId);
         }
-        if (tableExists('subscription_payments')) {
+        if (await tableExists('subscription_payments')) {
             parts.push(`SELECT id, amount_cents, credited_at FROM subscription_payments WHERE user_id = ? AND credited_at IS NOT NULL`);
             params.push(userId);
         }
-        if (tableExists('rpm_payments')) {
+        if (await tableExists('rpm_payments')) {
             parts.push(`SELECT id, amount_cents, credited_at FROM rpm_payments WHERE user_id = ? AND credited_at IS NOT NULL`);
             params.push(userId);
         }
-        if (tableExists('wallet_purchases')) {
+        if (await tableExists('wallet_purchases')) {
             parts.push(`SELECT id, amount_cents, created_at AS credited_at FROM wallet_purchases WHERE user_id = ?`);
             params.push(userId);
         }
         const qualPay = parts.length > 0
-            ? db
+            ? (await db
                 .prepare(`SELECT id, amount_cents FROM (
                ${parts.join('\nUNION ALL\n')}
-             ) WHERE amount_cents > 0 ORDER BY datetime(credited_at) ASC LIMIT 1`)
-                .get(...params)
+             ) AS all_payments WHERE amount_cents > 0 ORDER BY datetime(credited_at) ASC LIMIT 1`)
+                .get(...params))
             : undefined;
         if (qualPay) {
-            granted = tryGrantReferralReward({
+            granted = await tryGrantReferralReward({
                 userId,
                 paymentId: qualPay.id,
                 amountCents: qualPay.amount_cents,
@@ -185,31 +193,32 @@ export function applyReferralCode(userId, rawCode) {
         rewardGranted: Boolean(granted.granted),
     };
 }
-export function userReferralStats(userId) {
-    const code = ensureUserReferralCode(userId);
-    const invited = db.prepare(`SELECT COUNT(*) AS n FROM users WHERE referred_by = ?`).get(userId).n;
-    const rewarded = tableExists('referral_rewards')
-        ? db
+export async function userReferralStats(userId) {
+    const code = await ensureUserReferralCode(userId);
+    const invited = (await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE referred_by = ?`).get(userId)).n;
+    const hasRewardsTable = await tableExists('referral_rewards');
+    const rewarded = hasRewardsTable
+        ? (await db
             .prepare(`SELECT COUNT(*) AS n FROM referral_rewards WHERE referrer_user_id = ?`)
-            .get(userId).n
+            .get(userId)).n
         : 0;
-    const earnedCents = tableExists('referral_rewards')
-        ? db
+    const earnedCents = hasRewardsTable
+        ? (await db
             .prepare(`SELECT COALESCE(SUM(referrer_tokens), 0) * 100.0 / ${TOKENS_PER_USD} AS n FROM referral_rewards WHERE referrer_user_id = ?`)
-            .get(userId).n
+            .get(userId)).n
         : 0;
-    const me = db
+    const me = (await db
         .prepare(`SELECT referred_by FROM users WHERE id = ?`)
-        .get(userId);
+        .get(userId));
     const referredById = me?.referred_by ?? null;
     let referredByCode = null;
     if (referredById) {
-        const ref = db
+        const ref = (await db
             .prepare(`SELECT referral_code FROM users WHERE id = ?`)
-            .get(referredById);
+            .get(referredById));
         referredByCode = ref?.referral_code?.trim() || null;
     }
-    const rewardGranted = Boolean(db
+    const rewardGranted = Boolean(await db
         .prepare(`SELECT referee_user_id FROM referral_rewards WHERE referee_user_id = ?`)
         .get(userId));
     return {
@@ -227,8 +236,8 @@ export function userReferralStats(userId) {
  * After a successful crypto top-up credit: if this is the referee's first qualifying
  * payment (>= minPurchaseCents) and no reward yet, credit both sides once.
  */
-export function tryGrantReferralReward(input) {
-    const settings = getReferralSettings();
+export async function tryGrantReferralReward(input) {
+    const settings = await getReferralSettings();
     if (!settings.enabled)
         return { granted: false };
     if (settings.referrerRewardCents <= 0 &&
@@ -238,47 +247,47 @@ export function tryGrantReferralReward(input) {
     // Count all historical purchases (Crypto, Card, Balance: Top-up, Subscriptions, RPM)
     const parts = [];
     const params = [];
-    if (tableExists('crypto_payments')) {
+    if (await tableExists('crypto_payments')) {
         parts.push(`SELECT amount_cents FROM crypto_payments WHERE user_id = ? AND credited_at IS NOT NULL`);
         params.push(input.userId);
     }
-    if (tableExists('subscription_payments')) {
+    if (await tableExists('subscription_payments')) {
         parts.push(`SELECT amount_cents FROM subscription_payments WHERE user_id = ? AND credited_at IS NOT NULL`);
         params.push(input.userId);
     }
-    if (tableExists('rpm_payments')) {
+    if (await tableExists('rpm_payments')) {
         parts.push(`SELECT amount_cents FROM rpm_payments WHERE user_id = ? AND credited_at IS NOT NULL`);
         params.push(input.userId);
     }
-    if (tableExists('wallet_purchases')) {
+    if (await tableExists('wallet_purchases')) {
         parts.push(`SELECT amount_cents FROM wallet_purchases WHERE user_id = ?`);
         params.push(input.userId);
     }
     const totalSpentCents = parts.length > 0
-        ? ((db.prepare(`
+        ? (((await db.prepare(`
         SELECT COALESCE(SUM(amount_cents), 0) AS total FROM (
           ${parts.join('\nUNION ALL\n')}
-        )
-      `).get(...params)?.total ?? 0))
+        ) AS all_purchases
+      `).get(...params))?.total ?? 0))
         : 0;
     if (!input.forceIfQualified && totalSpentCents < settings.minPurchaseCents) {
         return { granted: false };
     }
-    const user = db
+    const user = (await db
         .prepare(`SELECT id, referred_by FROM users WHERE id = ?`)
-        .get(input.userId);
+        .get(input.userId));
     if (!user?.referred_by)
         return { granted: false };
-    if (!tableExists('referral_rewards') || !tableExists('balance_transactions')) {
+    if (!(await tableExists('referral_rewards')) || !(await tableExists('balance_transactions'))) {
         return { granted: false };
     }
-    const existing = db
+    const existing = await db
         .prepare(`SELECT referee_user_id FROM referral_rewards WHERE referee_user_id = ?`)
         .get(user.id);
     if (existing)
         return { granted: false };
     const referrerId = user.referred_by;
-    const referrerExists = db.prepare(`SELECT id FROM users WHERE id = ?`).get(referrerId);
+    const referrerExists = await db.prepare(`SELECT id FROM users WHERE id = ?`).get(referrerId);
     if (!referrerExists)
         return { granted: false };
     const when = nowIso();
@@ -286,30 +295,29 @@ export function tryGrantReferralReward(input) {
     const refereeCents = settings.refereeRewardCents;
     const referrerTokens = tokensFromUsdCents(referrerCents);
     const refereeTokens = tokensFromUsdCents(refereeCents);
-    const tx = db.transaction(() => {
-        const again = db
+    const result = await db.transaction(async () => {
+        const again = await db
             .prepare(`SELECT referee_user_id FROM referral_rewards WHERE referee_user_id = ?`)
             .get(user.id);
         if (again)
             return false;
-        db.prepare(`INSERT INTO referral_rewards
+        await db.prepare(`INSERT INTO referral_rewards
         (referee_user_id, referrer_user_id, payment_id, referrer_tokens, referee_tokens, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`).run(user.id, referrerId, input.paymentId, referrerTokens, refereeTokens, when);
         if (referrerTokens > 0) {
-            db.prepare(`UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?`).run(referrerTokens, referrerId);
-            db.prepare(`INSERT INTO balance_transactions
+            await db.prepare(`UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?`).run(referrerTokens, referrerId);
+            await db.prepare(`INSERT INTO balance_transactions
           (id, user_id, type, amount_cents, amount_tokens, note, status, created_at)
          VALUES (?, ?, 'referral_bonus', ?, ?, ?, 'completed', ?)`).run(id('txn'), referrerId, referrerCents, referrerTokens, `Referral reward · +${formatUsdExact(referrerCents / 100)} (invited user top-up)`, when);
         }
         if (refereeTokens > 0) {
-            db.prepare(`UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?`).run(refereeTokens, user.id);
-            db.prepare(`INSERT INTO balance_transactions
+            await db.prepare(`UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?`).run(refereeTokens, user.id);
+            await db.prepare(`INSERT INTO balance_transactions
           (id, user_id, type, amount_cents, amount_tokens, note, status, created_at)
          VALUES (?, ?, 'referral_bonus', ?, ?, ?, 'completed', ?)`).run(id('txn'), user.id, refereeCents, refereeTokens, `Referral welcome bonus · +${formatUsdExact(refereeCents / 100)} (first qualifying top-up)`, when);
         }
         return { referrerId, refereeId: user.id, referrerCents, refereeCents };
-    });
-    const result = tx();
+    })();
     if (result) {
         return {
             granted: true,
@@ -318,10 +326,4 @@ export function tryGrantReferralReward(input) {
         };
     }
     return { granted: false };
-}
-if (!getSetting('referral_enabled')) {
-    setSetting('referral_enabled', '1');
-    setSetting('referral_min_purchase_cents', String(DEFAULT_MIN_PURCHASE_CENTS));
-    setSetting('referral_referrer_cents', String(DEFAULT_REFERRER_CENTS));
-    setSetting('referral_referee_cents', String(DEFAULT_REFEREE_CENTS));
 }

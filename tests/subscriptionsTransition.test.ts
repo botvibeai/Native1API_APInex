@@ -9,51 +9,51 @@ import {
   updateSubscriptionSettings,
 } from '../server/subscriptions.js'
 
-function seedUser(id: string) {
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(id)
-  db.prepare(`DELETE FROM user_subscriptions WHERE user_id = ?`).run(id)
-  db.prepare(`DELETE FROM free_tier_usage WHERE user_id = ?`).run(id)
-  db.prepare(
+async function seedUser(id: string) {
+  await db.prepare(`DELETE FROM users WHERE id = ?`).run(id)
+  await db.prepare(`DELETE FROM user_subscriptions WHERE user_id = ?`).run(id)
+  await db.prepare(`DELETE FROM free_tier_usage WHERE user_id = ?`).run(id)
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
      VALUES (?, ?, ?, 'free', 'active', 0, 0, 0, datetime('now'))`,
   ).run(id, id, `${id}@example.invalid`)
 }
 
-test('a subscription replaces the daily bucket until it expires, then the daily allowance returns', () => {
+test('a subscription replaces the daily bucket until it expires, then the daily allowance returns', async () => {
   const userId = 'user_sub_transition'
-  seedUser(userId)
-  updateSubscriptionSettings({ freeDailyTokens: 10_000_000 })
+  await seedUser(userId)
+  await updateSubscriptionSettings({ freeDailyTokens: 10_000_000 })
 
-  const initial = getFreeTierAccess(userId)
+  const initial = await getFreeTierAccess(userId)
   assert.equal(initial.mode, 'free')
   assert.equal(initial.remaining, 10_000_000)
 
-  activateSubscription({
+  await activateSubscription({
     userId,
     planKey: 'day7',
     source: 'purchase',
     priceCents: 700,
   })
 
-  const active = getFreeTierAccess(userId)
+  const active = await getFreeTierAccess(userId)
   assert.equal(active.mode, 'subscription')
   assert.equal(active.allowed, true)
   assert.ok((active.remaining ?? 0) > 0)
   assert.ok(active.expiresAt)
 
-  consumeFreeTierTokens(userId, active.limit ?? 0)
-  const spent = getFreeTierAccess(userId)
+  await consumeFreeTierTokens(userId, active.limit ?? 0)
+  const spent = await getFreeTierAccess(userId)
   assert.equal(spent.mode, 'subscription')
   assert.equal(spent.allowed, false)
   assert.equal(spent.remaining, 0)
 
-  db.prepare(`UPDATE user_subscriptions SET expires_at = ? WHERE user_id = ?`).run(
+  await db.prepare(`UPDATE user_subscriptions SET expires_at = ? WHERE user_id = ?`).run(
     new Date(Date.now() - 1000).toISOString(),
     userId,
   )
-  expireDueSubscriptions()
+  await expireDueSubscriptions()
 
-  const afterExpiry = getFreeTierAccess(userId)
+  const afterExpiry = await getFreeTierAccess(userId)
   assert.equal(afterExpiry.mode, 'free')
   assert.equal(afterExpiry.allowed, true)
   assert.equal(afterExpiry.limit, 10_000_000)

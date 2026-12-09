@@ -2,11 +2,6 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { db, nowIso } from './db.js'
 import { claimPaymentSignatureOrThrow, type PaymentFlow } from './paymentSignatures.js'
 
-/**
- * Constant-time comparison for strings or Buffers to prevent timing attacks.
- * Uses SHA-256 digest comparison to equalize length before running timingSafeEqual,
- * preventing any timing side-channel on length differences.
- */
 export function timingSafeCompare(a: string | Buffer, b: string | Buffer): boolean {
   if (a == null || b == null) return false
   const bufA = Buffer.isBuffer(a) ? a : Buffer.from(String(a))
@@ -19,12 +14,8 @@ export function timingSafeCompare(a: string | Buffer, b: string | Buffer): boole
   return digestsMatch && bufA.length === bufB.length
 }
 
-/** Constant-time string equality check */
 export const timingSafeStringCompare = timingSafeCompare
 
-/**
- * Verify HMAC signature on webhook or payment callback payloads in constant time.
- */
 export function verifyCallbackSignature(input: {
   payload: string | Buffer
   signature: string
@@ -43,10 +34,6 @@ export function verifyCallbackSignature(input: {
 
 export const verifyWebhookSignature = verifyCallbackSignature
 
-/**
- * Validates payment amounts, enforcing finite, positive values within bounds.
- * Rejects NaN, Infinity, -Infinity, zero, and negative values.
- */
 export function validatePaymentAmount(
   amount: unknown,
   options: { min?: number; max?: number; fieldName?: string } = {},
@@ -69,9 +56,6 @@ export function validatePaymentAmount(
   return num
 }
 
-/**
- * Validates integer amounts in cents, enforcing positive finite integers.
- */
 export function validateCentsAmount(
   cents: unknown,
   minCents = 1,
@@ -94,10 +78,7 @@ export function validateCentsAmount(
   return rounded
 }
 
-/**
- * Verifies that a transaction signature has not been used or replayed.
- */
-export function assertTransactionSignatureNotReplayed(input: {
+export async function assertTransactionSignatureNotReplayed(input: {
   signature: string
   flow: PaymentFlow
   paymentId: string
@@ -105,7 +86,7 @@ export function assertTransactionSignatureNotReplayed(input: {
 }) {
   const sig = String(input.signature || '').trim()
   if (!sig) throw new Error('Transaction signature required')
-  claimPaymentSignatureOrThrow({
+  await claimPaymentSignatureOrThrow({
     signature: sig,
     flow: input.flow,
     paymentId: input.paymentId,
@@ -113,26 +94,21 @@ export function assertTransactionSignatureNotReplayed(input: {
   })
 }
 
-/**
- * Atomically verifies and records a crypto payment.
- * Ensures signature replay protection and amount validation inside an immediate transaction.
- */
-export function processCryptoPayment(input: {
+export async function processCryptoPayment(input: {
   paymentId: string
   signature: string
   amountCents: number
   userId: string
   flow?: PaymentFlow
   minCents?: number
-}): { ok: true; paymentId: string; amountCents: number } {
+}): Promise<{ ok: true; paymentId: string; amountCents: number }> {
   const amountCents = validateCentsAmount(input.amountCents, input.minCents ?? 1)
   const signature = String(input.signature || '').trim()
   if (!signature) throw new Error('Signature is required')
   const flow = input.flow ?? 'topup'
 
-  return db.transaction(() => {
-    // 1. Replay prevention: atomically claim the signature across all payment flows
-    claimPaymentSignatureOrThrow({
+  return db.transaction(async () => {
+    await claimPaymentSignatureOrThrow({
       signature,
       flow,
       paymentId: input.paymentId,
@@ -140,9 +116,8 @@ export function processCryptoPayment(input: {
     })
 
     const when = nowIso()
-    // 2. Mark payment credited if table exists
     try {
-      db.prepare(
+      await db.prepare(
         `UPDATE crypto_payments
          SET status = 'finished', credited_at = ?, payment_id = ?, updated_at = ?
          WHERE id = ? AND credited_at IS NULL`,
@@ -150,5 +125,5 @@ export function processCryptoPayment(input: {
     } catch {}
 
     return { ok: true as const, paymentId: input.paymentId, amountCents }
-  }).immediate()
+  })()
 }

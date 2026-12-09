@@ -55,7 +55,7 @@ test('publicBrand defaults customer-facing API endpoint to https://native1api.co
   }
 })
 
-test('install scripts, install meta, and public markdown docs use https://native1api.com/v1 without leaking apinex.bond', () => {
+test('install scripts, install meta, and public markdown docs use https://native1api.com/v1 without leaking apinex.bond', async () => {
   const prevSite = process.env.SITE_URL
   const prevBase = process.env.API_BASE_URL
   const prevOrigin = process.env.API_ORIGIN
@@ -65,21 +65,21 @@ test('install scripts, install meta, and public markdown docs use https://native
     delete process.env.API_BASE_URL
     delete process.env.API_ORIGIN
 
-    const meta = installMeta()
+    const meta = await installMeta()
     assert.equal(meta.siteUrl, 'https://native1api.com')
     assert.equal(meta.baseUrl, 'https://native1api.com/v1')
 
-    const cursorScript = buildInstallScript('cursor', 'macos')
+    const cursorScript = await buildInstallScript('cursor', 'macos')
     assert.ok(cursorScript.includes('https://native1api.com/v1'))
     assert.ok(!cursorScript.includes('api.native1api.com'))
     assert.ok(!cursorScript.includes('apinex.bond'))
 
-    const claudeScript = buildInstallScript('claude', 'macos')
+    const claudeScript = await buildInstallScript('claude', 'macos')
     assert.ok(claudeScript.includes('https://native1api.com'))
     assert.ok(!claudeScript.includes('api.native1api.com'))
     assert.ok(!claudeScript.includes('apinex.bond'))
 
-    const docsMd = renderRouteMarkdown('/docs').markdown
+    const docsMd = (await renderRouteMarkdown('/docs')).markdown
     assert.ok(docsMd.includes('https://native1api.com/v1'))
     assert.ok(!docsMd.includes('api.native1api.com'))
     assert.ok(!docsMd.includes('apinex.bond'))

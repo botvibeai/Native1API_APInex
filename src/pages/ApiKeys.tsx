@@ -40,6 +40,8 @@ function KeysPanel() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [copiedKeyId, setCopiedKeyId] = useState<string | null>(null)
+  const [revealedSecret, setRevealedSecret] = useState<{ name: string; secret: string } | null>(null)
+  const [modalCopied, setModalCopied] = useState(false)
 
   const refresh = useCallback(async () => {
     const data = await userApi.keys()
@@ -62,13 +64,27 @@ function KeysPanel() {
       setKeys((prev) => [newKeyWithSecret, ...prev])
       setCreateOpen(false)
       setName('')
-      void navigator.clipboard?.writeText(data.secret)
-      toast('API key created & copied to clipboard!')
+      setModalCopied(false)
+      setRevealedSecret({ name: data.key.name, secret: data.secret })
+      void navigator.clipboard?.writeText(data.secret).catch(() => {})
     } catch (reason) {
       toast(reason instanceof Error ? reason.message : 'Could not create key', 'error')
     } finally {
       setBusy(false)
     }
+  }
+
+  function closeRevealModal() {
+    setRevealedSecret(null)
+    setModalCopied(false)
+  }
+
+  function handleCopyRevealedSecret() {
+    if (!revealedSecret) return
+    void navigator.clipboard?.writeText(revealedSecret.secret)
+    setModalCopied(true)
+    setTimeout(() => setModalCopied(false), 1800)
+    toast('API key copied')
   }
 
   async function deleteKey() {
@@ -222,7 +238,13 @@ function KeysPanel() {
           </>
         }
       >
-        <div className="form-stack key-modal-form">
+        <form
+          className="form-stack key-modal-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!busy) void createKey()
+          }}
+        >
           <div className="field">
             <label htmlFor="key-name">Key Name</label>
             <input
@@ -235,7 +257,67 @@ function KeysPanel() {
             />
             <span className="field-hint">You will be able to copy the secret immediately after creation.</span>
           </div>
-        </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={!!revealedSecret}
+        onClose={closeRevealModal}
+        title="Save your secret key"
+        description={
+          revealedSecret ? `Key “${revealedSecret.name}” is ready to use.` : undefined
+        }
+        panelClassName="key-modal-panel key-reveal-modal-panel"
+        footer={
+          <button
+            className="btn btn-primary btn-sm key-modal-submit"
+            type="button"
+            onClick={closeRevealModal}
+          >
+            Done
+          </button>
+        }
+      >
+        {revealedSecret ? (
+          <div className="key-reveal-modal-body">
+            <div className="key-reveal-secret-box">
+              <code className="mono key-reveal-secret-code">{revealedSecret.secret}</code>
+              <button
+                className="btn btn-secondary btn-sm key-reveal-copy-btn"
+                type="button"
+                onClick={handleCopyRevealedSecret}
+              >
+                {modalCopied ? (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                    </svg>
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="key-reveal-warning-box" role="alert">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                <line x1="12" y1="9" x2="12" y2="13" />
+                <line x1="12" y1="17" x2="12.01" y2="17" />
+              </svg>
+              <p>
+                Save this secret key now — for security, it will only be displayed once. Your key stays active in your account across sign-outs, but only its masked prefix remains visible.
+              </p>
+            </div>
+          </div>
+        ) : null}
       </Modal>
 
       <Modal

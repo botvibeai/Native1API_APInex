@@ -4,41 +4,42 @@ import { activateSubscription, getSubscriptionPlan } from './subscriptions.js';
 import { applyOfferCents, getActiveSubscriptionOffer } from './subscriptionOffers.js';
 import { tryGrantReferralReward } from './referrals.js';
 import { levelSourceRef, recordLevelSpend } from './accountLevels.js';
+import { isPayPalConfigured, captureAndCreditSubscription } from './paypal.js';
 import {} from '../shared/subscriptions.js';
 export function subscriptionPayMethods() {
-    return [];
+    return isPayPalConfigured() ? ['paypal'] : [];
 }
 export function subscriptionSolanaPayConfigured() {
     return false;
 }
-function getPayment(paymentId) {
-    return db.prepare(`SELECT * FROM subscription_payments WHERE id = ?`).get(paymentId);
+async function getPayment(paymentId) {
+    return (await db.prepare(`SELECT * FROM subscription_payments WHERE id = ?`).get(paymentId));
 }
-function getPaymentByOrder(orderId) {
-    return db.prepare(`SELECT * FROM subscription_payments WHERE order_id = ?`).get(orderId);
+async function getPaymentByOrder(orderId) {
+    return (await db.prepare(`SELECT * FROM subscription_payments WHERE order_id = ?`).get(orderId));
 }
-function resolvePlan(planKey, userId, _customTokens) {
+async function resolvePlan(planKey, userId, _customTokens) {
     if (planKey === 'custom')
         throw new Error('Choose a subscription plan');
-    const plan = getSubscriptionPlan(planKey);
+    const plan = await getSubscriptionPlan(planKey);
     if (!plan)
         throw new Error('Unknown subscription plan');
     if (!plan.enabled)
         throw new Error('This plan is unavailable');
     const listCents = Math.max(0, Math.round(plan.priceCents));
-    const offer = userId ? getActiveSubscriptionOffer(userId) : null;
+    const offer = userId ? await getActiveSubscriptionOffer(userId) : null;
     const amountCents = applyOfferCents(listCents, offer);
     if (amountCents < 1)
         throw new Error('Invalid plan price');
     return { plan, amountCents, amountUsd: Number((amountCents / 100).toFixed(2)), listCents, offer };
 }
 export async function quoteSubscription(input) {
-    resolvePlan(input.planKey, input.userId, input.tokens);
+    await resolvePlan(input.planKey, input.userId, input.tokens);
     throw new Error('Crypto payments are currently disabled');
 }
-export function creditSubscriptionPayment(payment, externalRef, options = {}) {
-    return db.transaction(() => {
-        const fresh = getPayment(payment.id);
+export async function creditSubscriptionPayment(payment, externalRef, options = {}) {
+    return db.transaction(async () => {
+        const fresh = await getPayment(payment.id);
         if (!fresh)
             throw new Error('Payment missing');
         if (fresh.credited_at) {
@@ -63,14 +64,14 @@ export function creditSubscriptionPayment(payment, externalRef, options = {}) {
             };
         }
         if (options.claimSignature) {
-            claimPaymentSignatureOrThrow({
+            await claimPaymentSignatureOrThrow({
                 signature: externalRef,
                 flow: 'subscription',
                 paymentId: fresh.id,
                 userId: fresh.user_id,
             });
         }
-        const activated = activateSubscription({
+        const activated = await activateSubscription({
             userId: fresh.user_id,
             planKey: fresh.plan_key,
             source: 'purchase',
@@ -81,12 +82,12 @@ export function creditSubscriptionPayment(payment, externalRef, options = {}) {
             grantedTokenLimit: fresh.plan_token_limit,
         });
         const when = nowIso();
-        db.prepare(`UPDATE subscription_payments
+        await db.prepare(`UPDATE subscription_payments
        SET status = 'finished', credited_at = ?, subscription_id = ?,
            payment_id = COALESCE(payment_id, ?), raw_status = 'finished', updated_at = ?
        WHERE id = ? AND credited_at IS NULL`).run(when, activated.subscription.id, externalRef, when, fresh.id);
         try {
-            db.prepare(`UPDATE extra_token_payments
+            await db.prepare(`UPDATE extra_token_payments
          SET status = 'finished', credited_at = ?, payment_id = COALESCE(payment_id, ?),
              raw_status = 'finished', updated_at = ?
          WHERE id = ? AND credited_at IS NULL`).run(when, externalRef, when, fresh.id);
@@ -113,11 +114,11 @@ export function creditSubscriptionPayment(payment, externalRef, options = {}) {
         };
     })();
 }
-function afterCredit(result) {
+async function afterCredit(result) {
     if (result.already)
         return;
     try {
-        tryGrantReferralReward({
+        await tryGrantReferralReward({
             userId: result.userId,
             paymentId: result.paymentId ?? result.orderId ?? result.subscriptionId ?? '',
             amountCents: result.amountCents,
@@ -127,7 +128,7 @@ function afterCredit(result) {
         console.error('[referral] grant on token purchase credit failed', error);
     }
     try {
-        recordLevelSpend({
+        await recordLevelSpend({
             userId: result.userId,
             amountCents: result.amountCents,
             sourceRef: levelSourceRef('tokens', result.paymentId || result.orderId),
@@ -140,8 +141,8 @@ function afterCredit(result) {
 export async function createSubscriptionCryptoPurchase(_input) {
     throw new Error('Crypto payments are currently disabled');
 }
-export function creditSubscriptionCryptoOrder(orderId, npPaymentId) {
-    const payment = getPaymentByOrder(orderId);
+export async function creditSubscriptionCryptoOrder(orderId, npPaymentId) {
+    const payment = await getPaymentByOrder(orderId);
     if (!payment)
         return null;
     if (payment.credited_at) {
@@ -154,10 +155,10 @@ export function creditSubscriptionCryptoOrder(orderId, npPaymentId) {
             planLabel: '',
         };
     }
-    const credited = creditSubscriptionPayment(payment, npPaymentId || payment.order_id, {
+    const credited = await creditSubscriptionPayment(payment, npPaymentId || payment.order_id, {
         claimSignature: true,
     });
-    afterCredit(credited);
+    await afterCredit(credited);
     return {
         ok: true,
         already: false,
@@ -171,7 +172,7 @@ export async function submitSubscriptionPurchase(_input) {
     throw new Error('Direct blockchain submission is disabled');
 }
 export async function verifyAndCreditSubscriptionPayment(paymentId) {
-    const payment = getPayment(paymentId);
+    const payment = await getPayment(paymentId);
     if (!payment)
         return { credited: false, error: 'Payment not found' };
     if (payment.credited_at) {
@@ -180,6 +181,25 @@ export async function verifyAndCreditSubscriptionPayment(paymentId) {
             already: true,
             signature: payment.payment_id,
             subscriptionId: payment.subscription_id,
+        };
+    }
+    if (payment.provider === 'paypal') {
+        const cap = await captureAndCreditSubscription(payment.id, payment.user_id);
+        if (cap.credited) {
+            const updated = await getPayment(payment.id);
+            return {
+                credited: true,
+                already: cap.already,
+                signature: updated?.payment_id ?? null,
+                subscriptionId: updated?.subscription_id ?? null,
+            };
+        }
+        return {
+            credited: false,
+            confirming: false,
+            provider: 'paypal',
+            invoiceUrl: payment.invoice_url,
+            status: cap.status || payment.status,
         };
     }
     if (payment.provider === 'crypto') {
@@ -193,8 +213,8 @@ export async function verifyAndCreditSubscriptionPayment(paymentId) {
     }
     return { credited: false, error: 'Payment not found' };
 }
-export function getSubscriptionPaymentPublic(paymentId, userId) {
-    const payment = getPayment(paymentId);
+export async function getSubscriptionPaymentPublic(paymentId, userId) {
+    const payment = await getPayment(paymentId);
     if (!payment || payment.user_id !== userId)
         return null;
     return {

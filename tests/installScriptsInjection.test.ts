@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { db } from '../server/db.js'
 import { buildInstallScript } from '../server/installScripts.js'
 
-test('install scripts are resistant to OS command injection via model catalog and keys', () => {
+test('install scripts are resistant to OS command injection via model catalog and keys', async () => {
   const markerFile = path.join(os.tmpdir(), `test-marker-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`)
   const keyMarker = path.join(os.tmpdir(), `test-key-marker-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`)
 
@@ -16,7 +16,7 @@ test('install scripts are resistant to OS command injection via model catalog an
   const evilName = `!000-evil-$(touch ${markerFile})`
   const evilKey = `sk-test-$(touch ${keyMarker})-"with-quote&amp`
 
-  db.prepare(`
+  await db.prepare(`
     INSERT OR REPLACE INTO model_catalog (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at)
     VALUES (?, 'test', ?, '128k', 0, 0, 'active', '[]', CURRENT_TIMESTAMP)
   `).run(evilId, evilName)
@@ -26,12 +26,12 @@ test('install scripts are resistant to OS command injection via model catalog an
 
     for (const tool of tools) {
       // 1. Verify Windows script generation does not contain unescaped/expandable subexpressions
-      const winScript = buildInstallScript(tool, 'windows')
+      const winScript = await buildInstallScript(tool, 'windows')
       assert.doesNotMatch(winScript, /@"[\s\S]*?\$\([\s\S]*?"@/, `${tool} Windows script should not use expandable here-strings with $(...)`)
       assert.doesNotMatch(winScript, /Write-Host\s+"[^"]*\$\([^"]*"/, `${tool} Windows script should not use double-quoted Write-Host with $(...)`)
 
       // 2. Verify Unix script generation does not evaluate $(...) when run in bash
-      const unixScript = buildInstallScript(tool, 'linux')
+      const unixScript = await buildInstallScript(tool, 'linux')
       assert.doesNotMatch(unixScript, /<<EOF[\s\S]*?\$\([\s\S]*?EOF/, `${tool} Unix script should not use unquoted heredocs with $(...)`)
 
       const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), `home-${tool}-`))
@@ -60,7 +60,7 @@ test('install scripts are resistant to OS command injection via model catalog an
     }
   } finally {
     // Clean up DB and marker files
-    db.prepare('DELETE FROM model_catalog WHERE id = ?').run(evilId)
+    await db.prepare('DELETE FROM model_catalog WHERE id = ?').run(evilId)
     if (fs.existsSync(markerFile)) {
       fs.unlinkSync(markerFile)
     }
@@ -70,9 +70,9 @@ test('install scripts are resistant to OS command injection via model catalog an
   }
 })
 
-test('D32: Kimi installer interpolates SLUG and uses gpt-6.1-sol', () => {
-  const unixScript = buildInstallScript('kimi', 'linux')
-  const winScript = buildInstallScript('kimi', 'windows')
+test('D32: Kimi installer interpolates SLUG and uses gpt-6.1-sol', async () => {
+  const unixScript = await buildInstallScript('kimi', 'linux')
+  const winScript = await buildInstallScript('kimi', 'windows')
 
   // Must not contain literal string '${SLUG()}' anywhere
   assert.equal(unixScript.includes('${SLUG()}'), false, 'Unix script contains literal ${SLUG()}')

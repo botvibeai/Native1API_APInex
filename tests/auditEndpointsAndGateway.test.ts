@@ -55,11 +55,11 @@ test('2. API Key authentication & account status: blocks suspended and pending u
   // Active user
   const activeUserId = id('usr')
   const activeKeySecret = `apx_audit_active_${id('sec')}`
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Active User', ?, 'default', 'active', 100, 1000000, 0, ?)
   `).run(activeUserId, `${activeUserId}@example.invalid`, now)
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO api_keys (id, user_id, name, prefix, status, created_at, secret_hash, spent_tokens, reserved_tokens)
     VALUES (?, ?, 'Active Key', 'apx_active', 'active', ?, ?, 0, 0)
   `).run(id('key'), activeUserId, now, hashKey(activeKeySecret))
@@ -67,12 +67,12 @@ test('2. API Key authentication & account status: blocks suspended and pending u
   // Suspended user
   const suspendedUserId = id('usr')
   const suspendedKeySecret = `apx_audit_susp_${id('sec')}`
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Suspended User', ?, 'default', 'suspended', 100, 1000000, 0, ?)
   `).run(suspendedUserId, `${suspendedUserId}@example.invalid`, now)
   const suspendedKeyId = id('key')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO api_keys (id, user_id, name, prefix, status, created_at, secret_hash, spent_tokens, reserved_tokens)
     VALUES (?, ?, 'Suspended Key', 'apx_susp', 'active', ?, ?, 0, 0)
   `).run(suspendedKeyId, suspendedUserId, now, hashKey(suspendedKeySecret))
@@ -80,12 +80,12 @@ test('2. API Key authentication & account status: blocks suspended and pending u
   // Pending user
   const pendingUserId = id('usr')
   const pendingKeySecret = `apx_audit_pend_${id('sec')}`
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Pending User', ?, 'default', 'pending', 100, 1000000, 0, ?)
   `).run(pendingUserId, `${pendingUserId}@example.invalid`, now)
   const pendingKeyId = id('key')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO api_keys (id, user_id, name, prefix, status, created_at, secret_hash, spent_tokens, reserved_tokens)
     VALUES (?, ?, 'Pending Key', 'apx_pend', 'active', ?, ?, 0, 0)
   `).run(pendingKeyId, pendingUserId, now, hashKey(pendingKeySecret))
@@ -117,12 +117,12 @@ test('2. API Key authentication & account status: blocks suspended and pending u
   assert.equal(activeRes.statusCode, 200)
 
   // Test tryReserveTokens blocks suspended and pending users
-  const resSusp = tryReserveTokens({ userId: suspendedUserId, apiKeyId: suspendedKeyId, amount: 100 })
+  const resSusp = await tryReserveTokens({ userId: suspendedUserId, apiKeyId: suspendedKeyId, amount: 100 })
   assert.equal(resSusp.ok, false)
   assert.equal(resSusp.status, 402)
   assert.ok(resSusp.error.includes('Account suspended'))
 
-  const resPend = tryReserveTokens({ userId: pendingUserId, apiKeyId: pendingKeyId, amount: 100 })
+  const resPend = await tryReserveTokens({ userId: pendingUserId, apiKeyId: pendingKeyId, amount: 100 })
   assert.equal(resPend.ok, false)
   assert.equal(resPend.status, 402)
   assert.ok(resPend.error.includes('Account pending activation'))

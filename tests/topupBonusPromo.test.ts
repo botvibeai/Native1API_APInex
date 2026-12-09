@@ -28,16 +28,16 @@ const {
   getActiveSubscription,
 } = await import('../server/subscriptions.ts')
 
-function seedUser(userId: string) {
+async function seedUser(userId: string) {
   const at = new Date().toISOString()
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
      VALUES (?, ?, ?, 'free', 'active', 100, 20000000, 0, ?)`,
   ).run(userId, userId, `${userId}@example.invalid`, at)
 }
 
-test('creates and validates top up bonus promo codes for both, subscription, and topup', () => {
-  const bothPromo = createPromoCode({
+test('creates and validates top up bonus promo codes for both, subscription, and topup', async () => {
+  const bothPromo = await createPromoCode({
     code: 'BONUSBOTH20',
     type: 'topup_bonus',
     bonusTarget: 'both',
@@ -57,7 +57,7 @@ test('creates and validates top up bonus promo codes for both, subscription, and
   assert.equal(bothPromo.bonus_duration_value, 2)
   assert.match(bothPromo.plan_label ?? '', /\+20%.*Top up & Subs.*2 hours/)
 
-  const topupPromo = createPromoCode({
+  const topupPromo = await createPromoCode({
     code: 'BONUSTOPUP15',
     type: 'topup_bonus',
     bonusTarget: 'topup',
@@ -75,7 +75,7 @@ test('creates and validates top up bonus promo codes for both, subscription, and
   assert.equal(topupPromo.bonus_duration_unit, 'minutes')
   assert.equal(topupPromo.bonus_duration_value, 30)
 
-  const subsPromo = createPromoCode({
+  const subsPromo = await createPromoCode({
     code: 'BONUSSUBS25',
     type: 'topup_bonus',
     bonusTarget: 'subscription',
@@ -91,16 +91,16 @@ test('creates and validates top up bonus promo codes for both, subscription, and
   assert.equal(subsPromo.bonus_target, 'subscription')
   assert.equal(subsPromo.bonus_percent, 25)
 
-  const list = listPromoCodes()
+  const list = await listPromoCodes()
   assert.ok(list.find((p) => p.code === 'BONUSBOTH20'))
   assert.ok(list.find((p) => p.code === 'BONUSTOPUP15'))
   assert.ok(list.find((p) => p.code === 'BONUSSUBS25'))
 })
 
-test('redeems top up bonus promo and activates timed bonus for user', () => {
-  seedUser('user_bonus_1')
+test('redeems top up bonus promo and activates timed bonus for user', async () => {
+  await seedUser('user_bonus_1')
 
-  const redeem = redeemPromoCode({
+  const redeem = await redeemPromoCode({
     userId: 'user_bonus_1',
     code: 'BONUSBOTH20',
   })
@@ -111,19 +111,19 @@ test('redeems top up bonus promo and activates timed bonus for user', () => {
   assert.equal(redeem.bonusTarget, 'both')
   assert.ok(redeem.expiresAt)
 
-  const active = getActivePromoBonus('user_bonus_1')
+  const active = await getActivePromoBonus('user_bonus_1')
   assert.ok(active)
   assert.equal(active.bonusPercent, 20)
   assert.equal(active.target, 'both')
 
-  assert.equal(getPromoBonusPct('user_bonus_1', 'topup'), 20)
-  assert.equal(getPromoBonusPct('user_bonus_1', 'subscription'), 20)
+  assert.equal(await getPromoBonusPct('user_bonus_1', 'topup'), 20)
+  assert.equal(await getPromoBonusPct('user_bonus_1', 'subscription'), 20)
 })
 
-test('topup bonus calculation on $5 gives $6 worth of wallet units (+20%)', () => {
+test('topup bonus calculation on $5 gives $6 worth of wallet units (+20%)', async () => {
   // $5 = 5,000,000 wallet units. +20% = 1,000,000 bonus units. Total = $6.
   const baseTokens = 5_000_000
-  const topupResult = applyCombinedTopupBonus('user_bonus_1', baseTokens)
+  const topupResult = await applyCombinedTopupBonus('user_bonus_1', baseTokens)
 
   assert.equal(topupResult.baseTokens, 5_000_000)
   assert.equal(topupResult.bonusTokens, 1_000_000)
@@ -132,11 +132,11 @@ test('topup bonus calculation on $5 gives $6 worth of wallet units (+20%)', () =
   assert.equal(topupResult.totalBonusPct, 20)
 })
 
-test('subscription calculation with +20% promo gives 600M tokens on 500M base', () => {
-  seedUser('user_stacked')
+test('subscription calculation with +20% promo gives 600M tokens on 500M base', async () => {
+  await seedUser('user_stacked')
 
   // Redeem +20% bonus promo
-  createPromoCode({
+  await createPromoCode({
     code: 'BONUSSTACK20',
     type: 'topup_bonus',
     bonusTarget: 'both',
@@ -148,14 +148,14 @@ test('subscription calculation with +20% promo gives 600M tokens on 500M base', 
     note: '+20% promo',
     createdBy: 'admin@example.com',
   })
-  redeemPromoCode({
+  await redeemPromoCode({
     userId: 'user_stacked',
     code: 'BONUSSTACK20',
   })
 
   // Subscription plan with 500,000,000 tokens base
   const baseTokens = 500_000_000
-  const subResult = applyCombinedSubscriptionBonus('user_stacked', baseTokens)
+  const subResult = await applyCombinedSubscriptionBonus('user_stacked', baseTokens)
 
   assert.equal(subResult.baseTokens, 500_000_000)
   assert.equal(subResult.promoBonusPct, 20)
@@ -163,7 +163,7 @@ test('subscription calculation with +20% promo gives 600M tokens on 500M base', 
   assert.equal(subResult.bonusTokens, 100_000_000)
   assert.equal(subResult.tokens, 600_000_000)
 
-  const activated = activateSubscription({
+  const activated = await activateSubscription({
     userId: 'user_stacked',
     planKey: 'day10',
     planLabel: '10 days',
@@ -175,20 +175,20 @@ test('subscription calculation with +20% promo gives 600M tokens on 500M base', 
   assert.equal(activated.subscription.tokenLimit, 600_000_000)
 
   // Active subscription holds the 600M tokens
-  const sub = getActiveSubscription('user_stacked')
+  const sub = await getActiveSubscription('user_stacked')
   assert.ok(sub)
   assert.equal(sub.tokenLimit, 600_000_000)
 })
 
-test('a subscription token promo credits the exact amount and ignores a checkout bonus', () => {
-  seedUser('user_exact_grant')
-  redeemPromoCode({
+test('a subscription token promo credits the exact amount and ignores a checkout bonus', async () => {
+  await seedUser('user_exact_grant')
+  await redeemPromoCode({
     userId: 'user_exact_grant',
     code: 'BONUSSTACK20',
   })
-  assert.equal(getPromoBonusPct('user_exact_grant', 'subscription'), 20)
+  assert.equal(await getPromoBonusPct('user_exact_grant', 'subscription'), 20)
 
-  const promo = createPromoCode({
+  const promo = await createPromoCode({
     code: 'EXACT1000001',
     type: 'subscription_custom',
     customDays: 30,
@@ -200,23 +200,23 @@ test('a subscription token promo credits the exact amount and ignores a checkout
   })
   assert.equal(promo.custom_token_limit, 1_000_001)
 
-  const redeemed = redeemPromoCode({
+  const redeemed = await redeemPromoCode({
     userId: 'user_exact_grant',
     code: 'EXACT1000001',
   })
   assert.equal(redeemed.ok, true)
   assert.equal(redeemed.tokens, 1_000_001)
 
-  const granted = getActiveSubscription('user_exact_grant')
+  const granted = await getActiveSubscription('user_exact_grant')
   assert.ok(granted)
   assert.equal(granted.tokenLimit, 1_000_001)
 })
 
-test('target-specific bonus: only applies to selected context', () => {
-  seedUser('user_topup_only')
-  seedUser('user_subs_only')
+test('target-specific bonus: only applies to selected context', async () => {
+  await seedUser('user_topup_only')
+  await seedUser('user_subs_only')
 
-  createPromoCode({
+  await createPromoCode({
     code: 'TARGETTOPUP30',
     type: 'topup_bonus',
     bonusTarget: 'topup',
@@ -228,12 +228,12 @@ test('target-specific bonus: only applies to selected context', () => {
     note: '',
     createdBy: 'admin@example.com',
   })
-  redeemPromoCode({ userId: 'user_topup_only', code: 'TARGETTOPUP30' })
+  await redeemPromoCode({ userId: 'user_topup_only', code: 'TARGETTOPUP30' })
 
-  assert.equal(getPromoBonusPct('user_topup_only', 'topup'), 30)
-  assert.equal(getPromoBonusPct('user_topup_only', 'subscription'), 0)
+  assert.equal(await getPromoBonusPct('user_topup_only', 'topup'), 30)
+  assert.equal(await getPromoBonusPct('user_topup_only', 'subscription'), 0)
 
-  createPromoCode({
+  await createPromoCode({
     code: 'TARGETSUBS30',
     type: 'topup_bonus',
     bonusTarget: 'subscription',
@@ -245,16 +245,16 @@ test('target-specific bonus: only applies to selected context', () => {
     note: '',
     createdBy: 'admin@example.com',
   })
-  redeemPromoCode({ userId: 'user_subs_only', code: 'TARGETSUBS30' })
+  await redeemPromoCode({ userId: 'user_subs_only', code: 'TARGETSUBS30' })
 
-  assert.equal(getPromoBonusPct('user_subs_only', 'topup'), 0)
-  assert.equal(getPromoBonusPct('user_subs_only', 'subscription'), 30)
+  assert.equal(await getPromoBonusPct('user_subs_only', 'topup'), 0)
+  assert.equal(await getPromoBonusPct('user_subs_only', 'subscription'), 30)
 })
 
-test('cannot redeem the same promo code twice', () => {
-  assert.throws(
-    () => {
-      redeemPromoCode({
+test('cannot redeem the same promo code twice', async () => {
+  await assert.rejects(
+    async () => {
+      await redeemPromoCode({
         userId: 'user_bonus_1',
         code: 'BONUSBOTH20',
       })

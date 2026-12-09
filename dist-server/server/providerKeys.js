@@ -5,10 +5,10 @@ import { proxiedFetch } from './providerProxy.js';
 import { assertSafeUpstreamUrl } from './upstreamFallback.js';
 import { displayNameFromId, isValidModelId, isValidModelName, sanitizeModelName, } from '../shared/modelValidation.js';
 export { displayNameFromId, isValidModelId, isValidModelName, sanitizeModelName, };
-export function getApinexBaseUrl() {
+export async function getApinexBaseUrl() {
     return getSetting('upstream_base_url', process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1');
 }
-export const APINEX_BASE_URL = getApinexBaseUrl();
+export const APINEX_BASE_URL = process.env.UPSTREAM_BASE_URL?.trim() || 'https://api.apinex.bond/v1';
 export const APINEX_PUBLIC_MODELS_URL = 'https://apinex.bond/api/public/models';
 export const MODEL_CATEGORIES = [
     'Free',
@@ -149,29 +149,29 @@ export function publicProviderKey(row) {
         subscriptionAllowed: meta.subscriptionAllowed ?? null,
     };
 }
-export function providerBalanceTotals(provider) {
+export async function providerBalanceTotals(provider) {
     if (provider) {
-        const row = db
+        const row = (await db
             .prepare(`SELECT
            COUNT(*) AS key_count,
            COALESCE(SUM(balance_tokens), 0) AS balance_tokens,
            COALESCE(SUM(balance_usd_cents), 0) AS balance_usd_cents
          FROM provider_keys WHERE provider = ?`)
-            .get(provider);
+            .get(provider));
         return {
             keyCount: row.key_count,
             balanceTokens: row.balance_tokens,
             balanceUsdCents: row.balance_usd_cents,
         };
     }
-    const rows = db
+    const rows = (await db
         .prepare(`SELECT provider,
          COUNT(*) AS key_count,
          COALESCE(SUM(balance_tokens), 0) AS balance_tokens,
          COALESCE(SUM(balance_usd_cents), 0) AS balance_usd_cents
        FROM provider_keys
        GROUP BY provider`)
-        .all();
+        .all());
     const byProvider = {};
     let keyCount = 0;
     let balanceTokens = 0;
@@ -256,8 +256,9 @@ export async function fetchApinexBalanceAndSubscription(secret, proxyIndex = nul
     let subscriptionExpiresAt = null;
     let subscriptionAllowed = null;
     let lastError = null;
+    const baseUrl = await getApinexBaseUrl();
     try {
-        const balRes = await proxiedFetchSafeRedirect(`${getApinexBaseUrl()}/balance`, {
+        const balRes = await proxiedFetchSafeRedirect(`${baseUrl}/balance`, {
             method: 'GET',
             headers: {
                 Authorization: `Bearer ${secret}`,
@@ -290,7 +291,7 @@ export async function fetchApinexBalanceAndSubscription(secret, proxyIndex = nul
         lastError = err instanceof Error ? err.message : String(err);
     }
     try {
-        const subRes = await proxiedFetchSafeRedirect(`${getApinexBaseUrl()}/subscription`, {
+        const subRes = await proxiedFetchSafeRedirect(`${baseUrl}/subscription`, {
             method: 'GET',
             headers: {
                 Authorization: `Bearer ${secret}`,
@@ -342,14 +343,14 @@ export async function fetchApinexBalanceAndSubscription(secret, proxyIndex = nul
     };
 }
 export async function syncProviderKey(keyId) {
-    const row = db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId);
+    const row = (await db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId));
     if (!row)
         return null;
     const provider = (row.provider || 'apinex');
     const syncedAt = nowIso();
     if (provider !== 'apinex') {
-        db.prepare(`UPDATE provider_keys SET status = 'error', last_synced_at = ?, last_error = ? WHERE id = ?`).run(syncedAt, 'Only APInex is supported', keyId);
-        return db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId);
+        await db.prepare(`UPDATE provider_keys SET status = 'error', last_synced_at = ?, last_error = ? WHERE id = ?`).run(syncedAt, 'Only APInex is supported', keyId);
+        return (await db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId));
     }
     const meta = parseProviderMeta(row.meta_json);
     const result = await fetchApinexBalanceAndSubscription(row.secret, row.proxy_index ?? null);
@@ -372,14 +373,14 @@ export async function syncProviderKey(keyId) {
         subscriptionAllowed: result.subscriptionAllowed,
     };
     if (result.balanceUsdCents === null && result.error) {
-        db.prepare(`UPDATE provider_keys SET status = ?, last_synced_at = ?, last_error = ?, meta_json = ? WHERE id = ?`).run(result.status, syncedAt, result.error, serializeProviderMeta(nextMeta), keyId);
+        await db.prepare(`UPDATE provider_keys SET status = ?, last_synced_at = ?, last_error = ?, meta_json = ? WHERE id = ?`).run(result.status, syncedAt, result.error, serializeProviderMeta(nextMeta), keyId);
     }
     else {
-        db.prepare(`UPDATE provider_keys
+        await db.prepare(`UPDATE provider_keys
        SET balance_usd_cents = ?, balance_tokens = 0, status = ?, last_synced_at = ?, last_error = ?, meta_json = ?
        WHERE id = ?`).run(result.balanceUsdCents ?? 0, result.status, syncedAt, result.error ?? null, serializeProviderMeta(nextMeta), keyId);
     }
-    return db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId);
+    return (await db.prepare('SELECT * FROM provider_keys WHERE id = ?').get(keyId));
 }
 let providerBalanceSyncTimer = null;
 let providerBalanceSyncInFlight = null;
@@ -409,11 +410,11 @@ export function startProviderBalanceSyncJob() {
     providerBalanceSyncTimer.unref?.();
 }
 export async function syncAllProviderKeys() {
-    const rows = db
+    const rows = (await db
         .prepare(`SELECT id FROM provider_keys
        WHERE provider = 'apinex'
        ORDER BY COALESCE(priority, 100) ASC, datetime(created_at) DESC`)
-        .all();
+        .all());
     for (const row of rows) {
         try {
             await syncProviderKey(row.id);
@@ -424,19 +425,19 @@ export async function syncAllProviderKeys() {
     }
     return listProviderKeys();
 }
-export function listProviderKeys() {
-    const rows = db
+export async function listProviderKeys() {
+    const rows = (await db
         .prepare(`SELECT * FROM provider_keys
        ORDER BY provider ASC, COALESCE(priority, 100) ASC, datetime(created_at) ASC, id ASC`)
-        .all();
+        .all());
     return {
         keys: rows.map(publicProviderKey),
-        ...providerBalanceTotals(),
+        ...(await providerBalanceTotals()),
         providers: [{ id: 'apinex', label: 'APInex (api.apinex.bond/v1)' }],
     };
 }
-export function createProviderKey(input) {
-    const countRow = db.prepare('SELECT COUNT(*) AS count FROM provider_keys').get();
+export async function createProviderKey(input) {
+    const countRow = (await db.prepare('SELECT COUNT(*) AS count FROM provider_keys').get());
     if (countRow.count >= 1) {
         throw new Error('Only 1 APInex provider key is allowed. Delete the existing key to configure a new one.');
     }
@@ -447,45 +448,45 @@ export function createProviderKey(input) {
         throw new Error('API key is required');
     if (!isUpstreamProvider(providerRaw))
         throw new Error('Invalid provider: only APInex is supported');
-    const duplicate = db.prepare('SELECT id FROM provider_keys WHERE secret = ?').get(secret);
+    const duplicate = await db.prepare('SELECT id FROM provider_keys WHERE secret = ?').get(secret);
     if (duplicate)
         throw new Error('This API key is already added');
     const keyId = id('pkey');
-    db.prepare(`INSERT INTO provider_keys
+    await db.prepare(`INSERT INTO provider_keys
       (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status,
        last_synced_at, last_error, low_balance_notified_at, low_balance_notified_json, priority, proxy_index, meta_json, created_at)
      VALUES (?, ?, ?, ?, ?, 0, 0, 'pending', NULL, NULL, NULL, '{}', 100, NULL, '{}', ?)`).run(keyId, providerRaw, email, secret, secretHint(secret), nowIso());
     return keyId;
 }
-export function deleteProviderKey(keyId) {
-    db.prepare('DELETE FROM provider_keys WHERE id = ?').run(keyId);
+export async function deleteProviderKey(keyId) {
+    await db.prepare('DELETE FROM provider_keys WHERE id = ?').run(keyId);
 }
-export function pickProviderSecretTargets(provider = 'apinex') {
-    const rows = db
+export async function pickProviderSecretTargets(provider = 'apinex') {
+    const rows = (await db
         .prepare(`SELECT secret, proxy_index FROM provider_keys
        WHERE provider = ? AND status IN ('healthy', 'active', 'pending')
        ORDER BY COALESCE(priority, 100) ASC, created_at ASC, id ASC`)
-        .all(provider);
+        .all(provider));
     return rows.map((row) => ({ secret: row.secret, proxyIndex: row.proxy_index ?? null }));
 }
-export function pickProviderSecrets(provider = 'apinex') {
-    return pickProviderSecretTargets(provider).map((row) => row.secret);
+export async function pickProviderSecrets(provider = 'apinex') {
+    return (await pickProviderSecretTargets(provider)).map((row) => row.secret);
 }
-export function proxyIndexForSecret(secret) {
-    const row = db.prepare(`SELECT proxy_index FROM provider_keys WHERE secret = ?`).get(secret);
+export async function proxyIndexForSecret(secret) {
+    const row = (await db.prepare(`SELECT proxy_index FROM provider_keys WHERE secret = ?`).get(secret));
     return row?.proxy_index ?? null;
 }
-function countUsableKeys(provider) {
-    const row = db
+async function countUsableKeys(provider) {
+    const row = (await db
         .prepare(`SELECT COUNT(*) AS n FROM provider_keys
        WHERE provider = ? AND status IN ('healthy', 'active', 'pending')`)
-        .get(provider);
+        .get(provider));
     return row.n;
 }
-export function markProviderSecretFailed(secret, errorMessage, statusCode) {
-    const row = db
+export async function markProviderSecretFailed(secret, errorMessage, statusCode) {
+    const row = (await db
         .prepare(`SELECT id, provider, status FROM provider_keys WHERE secret = ?`)
-        .get(secret);
+        .get(secret));
     if (!row)
         return;
     const msg = errorMessage.toLowerCase();
@@ -513,8 +514,8 @@ export function markProviderSecretFailed(secret, errorMessage, statusCode) {
     const confirmedFailure = !isTemporaryInfrastructureFailure && (statusCode === 401 || statusCode === 402 || isAuth || isBalance);
     if (!confirmedFailure)
         return;
-    db.prepare(`UPDATE provider_keys SET status = 'exhausted', last_error = ?, last_synced_at = ? WHERE id = ?`).run(errorMessage.slice(0, 400), nowIso(), row.id);
-    countUsableKeys(row.provider);
+    await db.prepare(`UPDATE provider_keys SET status = 'exhausted', last_error = ?, last_synced_at = ? WHERE id = ?`).run(errorMessage.slice(0, 400), nowIso(), row.id);
+    await countUsableKeys(row.provider);
 }
 export const APINEX_CATALOG_DEFAULTS = {
     'claude-sonnet-5.5': { name: 'Claude Sonnet 5.5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.4, tokenWeight: 0 },
@@ -628,20 +629,21 @@ export async function fetchCatalogModels(category, upstreamProvider = 'apinex') 
     if (upstreamProvider !== 'apinex') {
         throw new Error('Only APInex is supported');
     }
-    const keys = db
+    const keys = (await db
         .prepare(`SELECT secret, proxy_index FROM provider_keys
        WHERE provider = 'apinex' AND status != 'error'
        ORDER BY datetime(created_at) DESC`)
-        .all();
+        .all());
     if (keys.length === 0) {
         throw new Error('Add an APInex provider key first');
     }
+    const baseUrl = await getApinexBaseUrl();
     let lastError = 'Unable to load models';
     for (const key of keys) {
         try {
             const [publicMeta, response] = await Promise.all([
                 fetchApinexPublicMetadata(key.proxy_index ?? null),
-                proxiedFetchSafeRedirect(`${getApinexBaseUrl()}/models`, {
+                proxiedFetchSafeRedirect(`${baseUrl}/models`, {
                     headers: {
                         Authorization: `Bearer ${key.secret}`,
                         Accept: 'application/json',
@@ -724,7 +726,7 @@ export async function fetchCatalogModels(category, upstreamProvider = 'apinex') 
 export async function importApinexCatalogModels() {
     const models = await fetchCatalogModels('Free', 'apinex');
     const createdAt = nowIso();
-    let nextOrder = db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS n FROM model_catalog`).get().n ?? 0;
+    let nextOrder = (await db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS n FROM model_catalog`).get()).n ?? 0;
     let imported = 0;
     let updated = 0;
     const insertModel = db.prepare(`
@@ -748,9 +750,9 @@ export async function importApinexCatalogModels() {
         upstream_provider = 'apinex'
     WHERE id = ?
   `);
-    const rawMultiplier = Number(getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0'));
+    const rawMultiplier = Number(await getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0'));
     const priceMultiplier = Number.isFinite(rawMultiplier) && rawMultiplier >= 1 && rawMultiplier <= 50 ? rawMultiplier : 5.0;
-    const tx = db.transaction((items) => {
+    await db.transaction(async (items) => {
         for (const item of items) {
             if (!isValidModelId(item.id))
                 continue;
@@ -773,13 +775,13 @@ export async function importApinexCatalogModels() {
                     : Math.round((item.outputPrice || item.inputPrice || 0.1) * priceMultiplier * 1_000_000);
             const tokenWeight = isFree ? (item.tokenWeight && item.tokenWeight > 0 ? item.tokenWeight : 1) : 0;
             const contextWindow = item.contextWindow && item.contextWindow !== '—' ? item.contextWindow : '1M';
-            const existing = db
+            const existing = (await db
                 .prepare('SELECT id, provider, context_window, input_price_micros, output_price_micros, token_weight FROM model_catalog WHERE id = ?')
-                .get(item.id);
+                .get(item.id));
             if (!existing) {
                 nextOrder += 10;
-                insertModel.run(item.id, storedProvider, safeName, contextWindow, inputMicros, outputMicros, createdAt, item.id, tokenWeight, nextOrder);
-                insertPrice.run(id('price'), item.id, tokenWeight > 0 ? tokenWeight : 1, tokenWeight > 0 ? tokenWeight : 1, createdAt);
+                await insertModel.run(item.id, storedProvider, safeName, contextWindow, inputMicros, outputMicros, createdAt, item.id, tokenWeight, nextOrder);
+                await insertPrice.run(id('price'), item.id, tokenWeight > 0 ? tokenWeight : 1, tokenWeight > 0 ? tokenWeight : 1, createdAt);
                 imported += 1;
             }
             else {
@@ -788,13 +790,12 @@ export async function importApinexCatalogModels() {
                     (isFree && existing.token_weight !== tokenWeight) ||
                     (!isFree && existing.input_price_micros === 0);
                 if (needsUpdate) {
-                    updateModel.run(storedProvider, safeName, existing.context_window === '—' ? contextWindow : existing.context_window, !isFree && existing.input_price_micros === 0 ? inputMicros : existing.input_price_micros, !isFree && existing.output_price_micros === 0 ? outputMicros : existing.output_price_micros, isFree ? tokenWeight : 0, item.id, item.id);
-                    db.prepare(`UPDATE pricing_rules SET input_multiplier = ?, output_multiplier = ?, updated_at = ? WHERE model_id = ?`).run(tokenWeight > 0 ? tokenWeight : 1, tokenWeight > 0 ? tokenWeight : 1, createdAt, item.id);
+                    await updateModel.run(storedProvider, safeName, existing.context_window === '—' ? contextWindow : existing.context_window, !isFree && existing.input_price_micros === 0 ? inputMicros : existing.input_price_micros, !isFree && existing.output_price_micros === 0 ? outputMicros : existing.output_price_micros, isFree ? tokenWeight : 0, item.id, item.id);
+                    await db.prepare(`UPDATE pricing_rules SET input_multiplier = ?, output_multiplier = ?, updated_at = ? WHERE model_id = ?`).run(tokenWeight > 0 ? tokenWeight : 1, tokenWeight > 0 ? tokenWeight : 1, createdAt, item.id);
                     updated += 1;
                 }
             }
         }
-    });
-    tx(models);
+    })(models);
     return { imported, updated, total: models.length };
 }

@@ -39,22 +39,6 @@ export type TokenReservationRow = {
   settled_at: string | null
 }
 
-{
-  const cols = db.prepare('PRAGMA table_info(token_reservations)').all() as Array<{ name: string }>
-  if (!cols.some((c) => c.name === 'is_free_model')) {
-    db.exec('ALTER TABLE token_reservations ADD COLUMN is_free_model INTEGER NOT NULL DEFAULT 0')
-  }
-  if (!cols.some((c) => c.name === 'free_hold_type')) {
-    db.exec('ALTER TABLE token_reservations ADD COLUMN free_hold_type TEXT')
-  }
-  if (!cols.some((c) => c.name === 'free_target_id')) {
-    db.exec('ALTER TABLE token_reservations ADD COLUMN free_target_id TEXT')
-  }
-  if (!cols.some((c) => c.name === 'free_period_key')) {
-    db.exec('ALTER TABLE token_reservations ADD COLUMN free_period_key TEXT')
-  }
-}
-
 function textCharCount(value: unknown): number {
   if (typeof value === 'string') return value.length
   if (typeof value === 'number' || typeof value === 'boolean') return String(value).length
@@ -101,8 +85,6 @@ export function estimateModelReservationTokens(
   const rawMax = Number(body.max_tokens ?? body.max_output_tokens ?? body.max_completion_tokens ?? 0)
   let outputTokens = DEFAULT_MAX_OUTPUT_TOKENS
   if (Number.isFinite(rawMax) && rawMax > 0) {
-    // Honor the caller's declared cap in full; silently capping it would allow
-    // a completion to cost more than its pre-authorization.
     outputTokens = Math.max(1, Math.floor(rawMax))
   }
 
@@ -114,33 +96,29 @@ export function estimateModelReservationTokens(
   return { inputTokens, outputTokens, costTokens: buffered }
 }
 
-export function getOpenReservedTokensForUser(userId: string): number {
-  const row = db
+export async function getOpenReservedTokensForUser(userId: string): Promise<number> {
+  const row = (await db
     .prepare(
       `SELECT COALESCE(SUM(reserved_tokens - charged_tokens), 0) AS n
        FROM token_reservations
        WHERE user_id = ? AND status = 'open'`,
     )
-    .get(userId) as { n: number }
+    .get(userId)) as { n: number } | undefined
   return Math.max(0, Number(row?.n ?? 0))
 }
 
-export function getOpenReservedTokensForKey(apiKeyId: string): number {
-  const row = db
+export async function getOpenReservedTokensForKey(apiKeyId: string): Promise<number> {
+  const row = (await db
     .prepare(
       `SELECT COALESCE(SUM(reserved_tokens - charged_tokens), 0) AS n
        FROM token_reservations
        WHERE api_key_id = ? AND status = 'open'`,
     )
-    .get(apiKeyId) as { n: number }
+    .get(apiKeyId)) as { n: number } | undefined
   return Math.max(0, Number(row?.n ?? 0))
 }
 
-/**
- * Atomically holds `amount` tokens: debits user balance immediately and tracks hold.
- * Also checks API key spend limit against spent + currently reserved + new amount.
- */
-export function tryReserveTokens(input: {
+export async function tryReserveTokens(input: {
   userId: string
   apiKeyId: string
   amount: number
@@ -150,14 +128,14 @@ export function tryReserveTokens(input: {
   signal?: AbortSignal
   freeModel?: boolean
   estimatedFreeTokens?: number
-}): { ok: true; reservationId: string; reservedTokens: number } | { ok: false; error: string; status: number } {
+}): Promise<{ ok: true; reservationId: string; reservedTokens: number } | { ok: false; error: string; status: number }> {
   if (input.freeModel) {
     const reservationId = id('tres')
     const createdAt = nowIso()
     const expiresAt = new Date(Date.now() + RESERVATION_TTL_MS).toISOString()
     const estimated = Math.max(1, Math.floor(Number(input.estimatedFreeTokens) || 0))
 
-    const freeHold = tryReserveFreeTierTokens(input.userId, estimated)
+    const freeHold = await tryReserveFreeTierTokens(input.userId, estimated)
     if (!freeHold.ok) {
       return {
         ok: false as const,
@@ -166,7 +144,7 @@ export function tryReserveTokens(input: {
       }
     }
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO token_reservations
         (id, user_id, api_key_id, model_id, path, reserved_tokens, charged_tokens, status, is_free_model, free_hold_type, free_target_id, free_period_key, created_at, updated_at, expires_at, settled_at)
        VALUES (?, ?, ?, ?, ?, ?, 0, 'open', 1, ?, ?, ?, ?, ?, ?, NULL)`,
@@ -187,11 +165,7 @@ export function tryReserveTokens(input: {
 
     if (input.signal) {
       const onAbort = () => {
-        try {
-          releaseReservation(reservationId)
-        } catch {
-          /* ignore */
-        }
+        void releaseReservation(reservationId).catch(() => {})
       }
       input.signal.addEventListener('abort', onAbort, { once: true })
       reservationAbortCleanups.set(reservationId, () => {
@@ -207,11 +181,10 @@ export function tryReserveTokens(input: {
   }
   const amount = Math.max(0, Math.floor(Number(input.amount) || 0))
   if (amount <= 0) {
-    // Zero-cost paths still get a reservation row for uniform settle/release.
     const reservationId = id('tres')
     const createdAt = nowIso()
     const expiresAt = new Date(Date.now() + RESERVATION_TTL_MS).toISOString()
-    db.prepare(
+    await db.prepare(
       `INSERT INTO token_reservations
         (id, user_id, api_key_id, model_id, path, reserved_tokens, charged_tokens, status, created_at, updated_at, expires_at, settled_at)
        VALUES (?, ?, ?, ?, ?, 0, 0, 'open', ?, ?, ?, NULL)`,
@@ -228,11 +201,7 @@ export function tryReserveTokens(input: {
 
     if (input.signal) {
       const onAbort = () => {
-        try {
-          releaseReservation(reservationId)
-        } catch {
-          /* ignore */
-        }
+        void releaseReservation(reservationId).catch(() => {})
       }
       input.signal.addEventListener('abort', onAbort, { once: true })
       reservationAbortCleanups.set(reservationId, () => {
@@ -243,13 +212,13 @@ export function tryReserveTokens(input: {
     return { ok: true, reservationId, reservedTokens: 0 }
   }
 
-  return db.transaction(() => {
-    const user = db
+  return db.transaction(async () => {
+    const user = (await db
       .prepare(
         `SELECT id, balance_tokens, COALESCE(restricted_tokens, 0) AS restricted_tokens,
                 COALESCE(reserved_tokens, 0) AS reserved_tokens, status FROM users WHERE id = ?`,
       )
-      .get(input.userId) as
+      .get(input.userId)) as
       | { id: string; balance_tokens: number; restricted_tokens: number; reserved_tokens: number; status: string }
       | undefined
     if (!user || user.status === 'suspended' || user.status === 'pending' || user.status !== 'active') {
@@ -267,12 +236,12 @@ export function tryReserveTokens(input: {
       }
     }
 
-    const key = db
+    const key = (await db
       .prepare(
         `SELECT id, spend_limit_tokens, spent_tokens, COALESCE(reserved_tokens, 0) AS reserved_tokens, status
          FROM api_keys WHERE id = ?`,
       )
-      .get(input.apiKeyId) as
+      .get(input.apiKeyId)) as
       | {
           id: string
           spend_limit_tokens: number | null
@@ -292,7 +261,7 @@ export function tryReserveTokens(input: {
     }
 
     const restrictedReserved = Math.min(amount, Math.max(0, user.restricted_tokens))
-    const debit = db
+    const debit = await db
       .prepare(
         `UPDATE users
          SET balance_tokens = balance_tokens - ?,
@@ -309,14 +278,14 @@ export function tryReserveTokens(input: {
       }
     }
 
-    db.prepare(
+    await db.prepare(
       `UPDATE api_keys SET reserved_tokens = COALESCE(reserved_tokens, 0) + ? WHERE id = ?`,
     ).run(amount, input.apiKeyId)
 
     const reservationId = id('tres')
     const createdAt = nowIso()
     const expiresAt = new Date(Date.now() + RESERVATION_TTL_MS).toISOString()
-    db.prepare(
+    await db.prepare(
       `INSERT INTO token_reservations
         (id, user_id, api_key_id, model_id, path, reserved_tokens, reserved_restricted_tokens, restricted_credits_allowed, charged_tokens, status, created_at, updated_at, expires_at, settled_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'open', ?, ?, ?, NULL)`,
@@ -337,11 +306,7 @@ export function tryReserveTokens(input: {
     const result = { ok: true as const, reservationId, reservedTokens: amount }
     if (input.signal) {
       const onAbort = () => {
-        try {
-          releaseReservation(reservationId)
-        } catch {
-          /* ignore */
-        }
+        void releaseReservation(reservationId).catch(() => {})
       }
       input.signal.addEventListener('abort', onAbort, { once: true })
       reservationAbortCleanups.set(reservationId, () => {
@@ -350,38 +315,31 @@ export function tryReserveTokens(input: {
     }
 
     return result
-  }).immediate()
+  })()
 }
 
-function loadReservation(reservationId: string): TokenReservationRow | null {
-  const row = db
+async function loadReservation(reservationId: string): Promise<TokenReservationRow | null> {
+  const row = (await db
     .prepare(`SELECT * FROM token_reservations WHERE id = ?`)
-    .get(reservationId) as TokenReservationRow | undefined
+    .get(reservationId)) as TokenReservationRow | undefined
   return row ?? null
 }
 
-function loadOpenReservation(reservationId: string): TokenReservationRow | null {
-  const row = loadReservation(reservationId)
+async function loadOpenReservation(reservationId: string): Promise<TokenReservationRow | null> {
+  const row = await loadReservation(reservationId)
   if (!row || row.status !== 'open') return null
   return row
 }
 
-/**
- * Finalize a hold: charge `chargedTokens` against the reservation.
- * Refunds unused hold to the user balance. If actual cost somehow exceeds hold,
- * attempts to debit the extra from remaining balance (clamp at 0).
- * Fully atomic and idempotent.
- */
-export function settleReservation(
+export async function settleReservation(
   reservationId: string,
   chargedTokens: number,
-): { ok: boolean; charged: number; refunded: number } {
+): Promise<{ ok: boolean; charged: number; refunded: number }> {
   const charge = Math.max(0, Math.floor(Number(chargedTokens) || 0))
-  return db.transaction(() => {
-    const row = loadReservation(reservationId)
+  return db.transaction(async () => {
+    const row = await loadReservation(reservationId)
     if (!row) return { ok: false, charged: 0, refunded: 0 }
 
-    // Idempotent settlement: if already settled, return existing result without re-billing.
     if (row.status === 'settled') {
       const reserved = Math.max(0, row.reserved_tokens)
       const charged = Math.max(0, row.charged_tokens)
@@ -395,7 +353,7 @@ export function settleReservation(
     const reserved = Math.max(0, row.reserved_tokens)
 
     if (row.is_free_model) {
-      settleFreeTierReservation({
+      await settleFreeTierReservation({
         userId: row.user_id,
         holdType: (row.free_hold_type || 'free_tier') as any,
         targetId: row.free_target_id || row.user_id,
@@ -404,7 +362,7 @@ export function settleReservation(
         actualTokens: charge,
       })
 
-      db.prepare(
+      await db.prepare(
         `UPDATE token_reservations
          SET status = 'settled',
              charged_tokens = ?,
@@ -429,7 +387,7 @@ export function settleReservation(
     const restrictedRefund = Math.max(0, restrictedReserved - restrictedApplied)
 
     if (refund > 0) {
-      db.prepare(
+      await db.prepare(
         `UPDATE users
          SET balance_tokens = balance_tokens + ?,
              restricted_tokens = COALESCE(restricted_tokens, 0) + ?,
@@ -437,7 +395,7 @@ export function settleReservation(
          WHERE id = ?`,
       ).run(refund, restrictedRefund, reserved, row.user_id)
     } else {
-      db.prepare(
+      await db.prepare(
         `UPDATE users
          SET reserved_tokens = MAX(0, COALESCE(reserved_tokens, 0) - ?)
          WHERE id = ?`,
@@ -445,15 +403,12 @@ export function settleReservation(
     }
 
     if (overage > 0) {
-      // Should be rare (bad estimate). Anthropic reservations must never consume
-      // restricted Telegram credits, including an unexpected usage overage.
       const debitRes = row.restricted_credits_allowed === 0
-        ? debitRegularTokens(row.user_id, overage)
-        : debitApiTokens(row.user_id, overage)
+        ? await debitRegularTokens(row.user_id, overage)
+        : await debitApiTokens(row.user_id, overage)
 
       if (!debitRes.ok) {
-        // Debit failed (insufficient balance), record the overdraft gracefully
-        db.prepare(
+        await db.prepare(
           `UPDATE users
            SET balance_tokens = balance_tokens - ?,
                restricted_tokens = 0
@@ -462,14 +417,14 @@ export function settleReservation(
       }
     }
 
-    db.prepare(
+    await db.prepare(
       `UPDATE api_keys
        SET reserved_tokens = MAX(0, COALESCE(reserved_tokens, 0) - ?),
            spent_tokens = spent_tokens + ?
        WHERE id = ?`,
     ).run(reserved, charge, row.api_key_id)
 
-    db.prepare(
+    await db.prepare(
       `UPDATE token_reservations
        SET status = 'settled',
            charged_tokens = ?,
@@ -485,16 +440,14 @@ export function settleReservation(
     }
 
     return { ok: true, charged: charge, refunded: refund }
-  }).immediate()
+  })()
 }
 
-/** Release a full open hold (errors / aborted upstream) — refund everything. Fully atomic and idempotent. */
-export function releaseReservation(reservationId: string): { ok: boolean; refunded: number } {
-  return db.transaction(() => {
-    const row = loadReservation(reservationId)
+export async function releaseReservation(reservationId: string): Promise<{ ok: boolean; refunded: number }> {
+  return db.transaction(async () => {
+    const row = await loadReservation(reservationId)
     if (!row) return { ok: false, refunded: 0 }
 
-    // Idempotent release: if already released or expired, return success without duplicate refund.
     if (row.status === 'released' || row.status === 'expired') {
       return { ok: true, refunded: Math.max(0, row.reserved_tokens) }
     }
@@ -505,7 +458,7 @@ export function releaseReservation(reservationId: string): { ok: boolean; refund
     const reserved = Math.max(0, row.reserved_tokens)
 
     if (row.is_free_model) {
-      releaseFreeTierReservation({
+      await releaseFreeTierReservation({
         userId: row.user_id,
         holdType: (row.free_hold_type || 'free_tier') as any,
         targetId: row.free_target_id || row.user_id,
@@ -513,7 +466,7 @@ export function releaseReservation(reservationId: string): { ok: boolean; refund
         reservedTokens: row.reserved_tokens,
       })
 
-      db.prepare(
+      await db.prepare(
         `UPDATE token_reservations
          SET status = 'released',
              charged_tokens = 0,
@@ -533,21 +486,21 @@ export function releaseReservation(reservationId: string): { ok: boolean; refund
     const restrictedReserved = Math.max(0, row.reserved_restricted_tokens || 0)
 
     if (reserved > 0) {
-      db.prepare(
+      await db.prepare(
         `UPDATE users
          SET balance_tokens = balance_tokens + ?,
              restricted_tokens = COALESCE(restricted_tokens, 0) + ?,
              reserved_tokens = MAX(0, COALESCE(reserved_tokens, 0) - ?)
          WHERE id = ?`,
       ).run(reserved, restrictedReserved, reserved, row.user_id)
-      db.prepare(
+      await db.prepare(
         `UPDATE api_keys
          SET reserved_tokens = MAX(0, COALESCE(reserved_tokens, 0) - ?)
          WHERE id = ?`,
       ).run(reserved, row.api_key_id)
     }
 
-    db.prepare(
+    await db.prepare(
       `UPDATE token_reservations
        SET status = 'released',
            charged_tokens = 0,
@@ -563,50 +516,48 @@ export function releaseReservation(reservationId: string): { ok: boolean; refund
     }
 
     return { ok: true, refunded: reserved }
-  }).immediate()
+  })()
 }
 
-/** Aliases ensuring settleTokens and releaseTokens naming conventions work atomically and idempotently. */
 export const settleTokens = settleReservation
 export const releaseTokens = releaseReservation
 
-/** Sweep expired open holds (process crash / abandoned streams). */
-export function expireOpenReservations(now = new Date()): number {
+export async function expireOpenReservations(now = new Date()): Promise<number> {
   const nowIsoStr = now.toISOString()
   let totalExpired = 0
 
   while (true) {
-    const open = db
+    const open = (await db
       .prepare(
         `SELECT id FROM token_reservations WHERE status = 'open' AND expires_at <= ? LIMIT 200`,
       )
-      .all(nowIsoStr) as Array<{ id: string }>
+      .all(nowIsoStr)) as Array<{ id: string }>
 
     if (open.length === 0) break
 
     let batchCount = 0
     for (const row of open) {
-      const expired = db.transaction(() => {
-        const full = loadOpenReservation(row.id)
+      const expired = await db.transaction(async () => {
+        const full = await loadOpenReservation(row.id)
         if (!full) return false
         const reserved = Math.max(0, full.reserved_tokens)
         const restrictedReserved = Math.max(0, full.reserved_restricted_tokens || 0)
         const updatedAt = nowIso()
         if (reserved > 0) {
-          db.prepare(
+          await db.prepare(
             `UPDATE users
              SET balance_tokens = balance_tokens + ?,
                  restricted_tokens = COALESCE(restricted_tokens, 0) + ?,
                  reserved_tokens = MAX(0, COALESCE(reserved_tokens, 0) - ?)
              WHERE id = ?`,
           ).run(reserved, restrictedReserved, reserved, full.user_id)
-          db.prepare(
+          await db.prepare(
             `UPDATE api_keys
              SET reserved_tokens = MAX(0, COALESCE(reserved_tokens, 0) - ?)
              WHERE id = ?`,
           ).run(reserved, full.api_key_id)
         }
-        db.prepare(
+        await db.prepare(
           `UPDATE token_reservations
            SET status = 'expired',
                charged_tokens = 0,
@@ -615,7 +566,7 @@ export function expireOpenReservations(now = new Date()): number {
            WHERE id = ? AND status = 'open'`,
         ).run(updatedAt, updatedAt, row.id)
         return true
-      }).immediate()
+      })()
       if (expired) batchCount += 1
     }
     totalExpired += batchCount
@@ -628,20 +579,15 @@ let expiryTimer: ReturnType<typeof setInterval> | null = null
 
 export function startReservationExpiryJob() {
   if (expiryTimer) return
-  // Run once shortly after boot, then periodically.
   setTimeout(() => {
-    try {
-      expireOpenReservations()
-    } catch (reason) {
+    void expireOpenReservations().catch((reason) => {
       console.error('token reservation expiry failed', reason)
-    }
+    })
   }, 5_000).unref?.()
   expiryTimer = setInterval(() => {
-    try {
-      expireOpenReservations()
-    } catch (reason) {
+    void expireOpenReservations().catch((reason) => {
       console.error('token reservation expiry failed', reason)
-    }
+    })
   }, 60_000)
   expiryTimer.unref?.()
 }

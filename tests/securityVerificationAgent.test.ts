@@ -282,12 +282,12 @@ test('5. [CRIT-06] Plaintext API Key Redaction: publicApiKey outputs secret: nul
 
   const testUserId = id('u_key_test')
   const testUserEmail = `key_test_${testUserId}@example.invalid`
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Key Tester', ?, 'default', 'active', 100, 100000, 0, ?)
   `).run(testUserId, testUserEmail, now)
 
-  const userSession = createUserSession(testUserId)
+  const userSession = await createUserSession(testUserId)
 
   // 3. POST /api/user/keys creates key with secret: null in SQLite and returns raw secret once
   const postRes = await app.inject({
@@ -304,7 +304,7 @@ test('5. [CRIT-06] Plaintext API Key Redaction: publicApiKey outputs secret: nul
   assert.equal(postBody.key.secret, null, 'POST key object secret must be null')
 
   // Verify DB row has secret NULL and secret_hash non-null
-  const dbKey = db.prepare('SELECT secret, secret_hash FROM api_keys WHERE id = ?').get(postBody.key.id) as {
+  const dbKey = (await db.prepare('SELECT secret, secret_hash FROM api_keys WHERE id = ?').get(postBody.key.id)) as {
     secret: string | null
     secret_hash: string
   }
@@ -328,11 +328,11 @@ test('5. [CRIT-06] Plaintext API Key Redaction: publicApiKey outputs secret: nul
 
   // 5. GET /api/admin/api-keys does not return secret or secret_hash
   const adminId = id('admin_test')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO admin_users (id, email, password_hash, role, created_at)
     VALUES (?, 'admin_keys@test.invalid', 'hash', 'owner', ?)
   `).run(adminId, now)
-  const adminSession = createAdminSession(adminId)
+  const adminSession = await createAdminSession(adminId)
 
   const getAdminKeysRes = await app.inject({
     method: 'GET',
@@ -351,13 +351,13 @@ test('5. [CRIT-06] Plaintext API Key Redaction: publicApiKey outputs secret: nul
 
   // 6. playgroundAuth.ts sets secret: null in SQLite
   const playUserId = id('u_play_test')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Playground User', ?, 'default', 'active', 0, 0, 0, ?)
   `).run(playUserId, `play_${playUserId}@example.invalid`, now)
 
-  const playKeyId = ensurePlaygroundKey(playUserId)
-  const playKeyRow = db.prepare('SELECT secret, secret_hash FROM api_keys WHERE id = ?').get(playKeyId) as {
+  const playKeyId = await ensurePlaygroundKey(playUserId)
+  const playKeyRow = (await db.prepare('SELECT secret, secret_hash FROM api_keys WHERE id = ?').get(playKeyId)) as {
     secret: string | null
     secret_hash: string
   }
@@ -367,9 +367,9 @@ test('5. [CRIT-06] Plaintext API Key Redaction: publicApiKey outputs secret: nul
 
 test('6. Solana direct on-chain removal: verify on-chain verification is disabled and does not auto-confirm payments', async () => {
   // 1. verifySolanaTransactionSignature throws disabled error
-  assert.throws(
-    () =>
-      verifySolanaTransactionSignature({
+  await assert.rejects(
+    async () =>
+      await verifySolanaTransactionSignature({
         signature: '5'.repeat(88),
         flow: 'topup',
         paymentId: 'pay_test',
@@ -389,13 +389,13 @@ test('6. Solana direct on-chain removal: verify on-chain verification is disable
 
   // 4. processSolanaPayment returns disabled: true and does NOT auto-confirm payments
   const uId = id('u_sol_test')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Sol Tester', ?, 'default', 'active', 0, 0, 0, ?)
   `).run(uId, `${uId}@example.invalid`, nowIso())
 
   const validSig = '5'.repeat(88)
-  const procRes = processSolanaPayment({
+  const procRes = await processSolanaPayment({
     paymentId: 'pay_sol_disable_test',
     signature: validSig,
     amountLamports: 1_000_000_000n,
@@ -406,7 +406,7 @@ test('6. Solana direct on-chain removal: verify on-chain verification is disable
   assert.equal(procRes.disabled, true, 'processSolanaPayment must indicate disabled: true')
 
   // User balance must remain 0 (not auto-credited)
-  const user = db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(uId) as { balance_tokens: number }
+  const user = (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(uId)) as { balance_tokens: number }
   assert.equal(user.balance_tokens, 0, 'Solana payment must NOT credit tokens automatically')
 
   // 5. verifyAndCreditSubscriptionPayment does not confirm fake uncredited payments
@@ -415,12 +415,12 @@ test('6. Solana direct on-chain removal: verify on-chain verification is disable
   assert.equal(fakeRes.credited, false)
 })
 
-test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concurrency Verification', () => {
+test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concurrency Verification', async () => {
   const now = nowIso()
 
   // --- HIGH-01 / HIGH-02: RPM payment replay is blocked in claimPaymentSignatureOrThrow ---
   const rpmSig = `sig_rpm_${Date.now()}_${Math.random()}`
-  claimPaymentSignatureOrThrow({
+  await claimPaymentSignatureOrThrow({
     signature: rpmSig,
     flow: 'rpm',
     paymentId: 'rpm_pay_1',
@@ -428,9 +428,9 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
   })
 
   // Replaying in RPM flow fails
-  assert.throws(
-    () =>
-      claimPaymentSignatureOrThrow({
+  await assert.rejects(
+    async () =>
+      await claimPaymentSignatureOrThrow({
         signature: rpmSig,
         flow: 'rpm',
         paymentId: 'rpm_pay_replay',
@@ -440,9 +440,9 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
   )
 
   // Replaying in topup or subscription flow fails
-  assert.throws(
-    () =>
-      claimPaymentSignatureOrThrow({
+  await assert.rejects(
+    async () =>
+      await claimPaymentSignatureOrThrow({
         signature: rpmSig,
         flow: 'topup',
         paymentId: 'topup_pay_replay',
@@ -453,13 +453,13 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
 
   // --- HIGH-03: Subscription promo offers are consumed upon purchase and cannot be stacked repeatedly ---
   const offerUserId = id('u_offer')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Offer Tester', ?, 'default', 'active', 0, 0, 0, ?)
   `).run(offerUserId, `${offerUserId}@example.invalid`, now)
 
   // Grant user 20% discount offer for 1 day
-  grantSubscriptionOffer({
+  await grantSubscriptionOffer({
     userId: offerUserId,
     promoId: 'promo_test_1',
     mode: 'percent',
@@ -468,39 +468,39 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
     amount: 1,
   })
 
-  const activeOffer = getActiveSubscriptionOffer(offerUserId)
+  const activeOffer = await getActiveSubscriptionOffer(offerUserId)
   assert.ok(activeOffer, 'Offer should be active')
 
   // Credit wallet with enough for 1 discounted purchase
-  creditWalletBalance({ userId: offerUserId, amountCents: 5000 })
+  await creditWalletBalance({ userId: offerUserId, amountCents: 5000 })
 
   // Purchase subscription using balance
-  updateSubscriptionSettings({
+  await updateSubscriptionSettings({
     plans: [{ key: 'day7', enabled: true, priceCents: 2000, days: 7, kind: 'custom', tokenLimit: 500_000 }],
   })
-  const purchase1 = purchaseSubscriptionWithBalance({ userId: offerUserId, planKey: 'day7' })
+  const purchase1 = await purchaseSubscriptionWithBalance({ userId: offerUserId, planKey: 'day7' })
   assert.equal(purchase1.credited, true)
   assert.equal(purchase1.amountCents, 1600, '20% discount applied: 2000 * 0.8 = 1600 cents')
 
   // Verify offer is CONSUMED and cannot be used again
-  const afterOffer = getActiveSubscriptionOffer(offerUserId)
+  const afterOffer = await getActiveSubscriptionOffer(offerUserId)
   assert.equal(afterOffer, null, 'Subscription offer must be consumed after purchase')
 
   // Second purchase now charges full price (2000 cents), not stacked
-  const purchase2 = purchaseSubscriptionWithBalance({ userId: offerUserId, planKey: 'day7' })
+  const purchase2 = await purchaseSubscriptionWithBalance({ userId: offerUserId, planKey: 'day7' })
   assert.equal(purchase2.amountCents, 2000, 'Full price must be charged without offer')
 
   // --- HIGH-04: Purchasing unlimited plan properly sets kind: 'unlimited' ---
   const unlimUserId = id('u_unlim')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Unlim Tester', ?, 'default', 'active', 0, 0, 0, ?)
   `).run(unlimUserId, `${unlimUserId}@example.invalid`, now)
 
-  updateSubscriptionSettings({
+  await updateSubscriptionSettings({
     plans: [{ key: 'day30', enabled: true, priceCents: 3000, days: 30, kind: 'unlimited', tokenLimit: 0 }],
   })
-  const activatedUnlim = activateSubscription({
+  const activatedUnlim = await activateSubscription({
     userId: unlimUserId,
     planKey: 'day30',
     source: 'purchase',
@@ -508,7 +508,7 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
   })
   assert.equal(activatedUnlim.subscription.kind, 'unlimited', 'Activated subscription must have kind: unlimited')
 
-  const unlimAccess = getFreeTierAccess(unlimUserId)
+  const unlimAccess = await getFreeTierAccess(unlimUserId)
   assert.equal(unlimAccess.unlimited, true, 'getFreeTierAccess must report unlimited: true')
   assert.equal(unlimAccess.allowed, true)
 
@@ -520,7 +520,7 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
   normalizeModelOutputLimits(clientCappedPayload, ['gpt-6-luna'], 'chat/completions')
   assert.equal(clientCappedPayload.max_tokens, 500, 'Client-capped max_tokens must remain 500, not forced to 128K')
 
-  const uncappedPayload = {
+  const uncappedPayload: Record<string, unknown> = {
     model: 'gpt-6-luna',
   }
   normalizeModelOutputLimits(uncappedPayload, ['gpt-6-luna'], 'chat/completions')
@@ -528,33 +528,33 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
 
   // --- HIGH-15: debitApiTokens checks changes === 1 and uses .immediate() ---
   const debitUserId = id('u_debit')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, restricted_tokens, requests, created_at)
     VALUES (?, 'Debit Tester', ?, 'default', 'active', 0, 1000, 400, 0, ?)
   `).run(debitUserId, `${debitUserId}@example.invalid`, now)
 
   // Debit 500 tokens: 400 restricted + 100 regular
-  const debitRes1 = debitApiTokens(debitUserId, 500)
+  const debitRes1 = await debitApiTokens(debitUserId, 500)
   assert.equal(debitRes1.ok, true)
   assert.equal(debitRes1.restrictedUsed, 400)
   assert.equal(debitRes1.regularUsed, 100)
 
-  const debitUser1 = db.prepare('SELECT balance_tokens, restricted_tokens FROM users WHERE id = ?').get(debitUserId) as any
+  const debitUser1 = (await db.prepare('SELECT balance_tokens, restricted_tokens FROM users WHERE id = ?').get(debitUserId)) as any
   assert.equal(debitUser1.balance_tokens, 500)
   assert.equal(debitUser1.restricted_tokens, 0)
 
   // Over-debit should fail with ok: false and not decrement balance
-  const debitRes2 = debitApiTokens(debitUserId, 600)
+  const debitRes2 = await debitApiTokens(debitUserId, 600)
   assert.equal(debitRes2.ok, false)
 
-  const debitUser2 = db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(debitUserId) as any
+  const debitUser2 = (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(debitUserId)) as any
   assert.equal(debitUser2.balance_tokens, 500, 'Balance must remain unchanged after failed debit')
 
   // --- display_id concurrency retry handles unique collisions ---
   // Seed a user with next display_id
-  const curDisplayId = nextUserDisplayId()
+  const curDisplayId = await nextUserDisplayId()
   const collideUserId = id('u_collide_seeded')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at, display_id)
     VALUES (?, 'Seeded', ?, 'default', 'active', 0, 0, 0, ?, ?)
   `).run(collideUserId, `${collideUserId}@example.invalid`, now, curDisplayId)
@@ -566,7 +566,7 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
 
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      db.prepare(`
+      await db.prepare(`
         INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at, display_id)
         VALUES (?, 'Retried', ?, 'default', 'active', 0, 0, 0, ?, ?)
       `).run(newUserId, `${newUserId}@example.invalid`, now, assignedDisplayId)
@@ -576,10 +576,11 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
         attempt < 4 &&
         (err?.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
           err?.code === 'SQLITE_CONSTRAINT' ||
+          err?.code === '23505' ||
           String(err?.message).includes('display_id'))
       ) {
         retries++
-        assignedDisplayId = Math.max(nextUserDisplayId(), assignedDisplayId + 1)
+        assignedDisplayId = Math.max(await nextUserDisplayId(), assignedDisplayId + 1)
         continue
       }
       throw err
@@ -588,7 +589,7 @@ test('7. [HIGH-01, HIGH-02, HIGH-03, HIGH-04, HIGH-14, HIGH-15] Security & Concu
 
   assert.equal(retries, 1, 'Retry loop must catch the collision and retry')
   assert.equal(assignedDisplayId, curDisplayId + 1, 'Assigned display_id must increment to resolve collision')
-  const insertedUser = db.prepare('SELECT display_id FROM users WHERE id = ?').get(newUserId) as { display_id: number }
+  const insertedUser = (await db.prepare('SELECT display_id FROM users WHERE id = ?').get(newUserId)) as { display_id: number }
   assert.equal(insertedUser.display_id, curDisplayId + 1)
 })
 
@@ -605,18 +606,18 @@ test('8. Verification of medium fixes: Gmail normalization, 30-day sessions, acc
   assert.equal(canonicalizeEmail('StandardUser@domain.com'), 'standarduser@domain.com')
 
   const testEmail = 'bad.actor+promo@gmail.com'
-  blockEmail(testEmail)
-  assert.equal(isEmailBlocked('badactor@gmail.com'), true, 'Stripped dots must match blocked email')
-  assert.equal(isEmailBlocked('b.a.d.a.c.t.o.r+anytag@gmail.com'), true, 'Any dot/plus variant must be blocked')
+  await blockEmail(testEmail)
+  assert.equal(await isEmailBlocked('badactor@gmail.com'), true, 'Stripped dots must match blocked email')
+  assert.equal(await isEmailBlocked('b.a.d.a.c.t.o.r+anytag@gmail.com'), true, 'Any dot/plus variant must be blocked')
 
   // 2. 30-day session TTL
   assert.equal(USER_SESSION_TTL_MS, 30 * 24 * 60 * 60 * 1000, 'User session TTL must be exactly 30 days')
   const testUserId = id('u_session_ttl')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_tokens, requests, created_at)
     VALUES (?, 'SessionTest', ?, 'default', 'active', 0, 0, ?)
   `).run(testUserId, `${testUserId}@example.invalid`, now)
-  const session = createUserSession(testUserId)
+  const session = await createUserSession(testUserId)
   const expiresMs = Date.parse(session.expiresAt)
   const expectedMin = Date.now() + 29 * 24 * 60 * 60 * 1000
   const expectedMax = Date.now() + 31 * 24 * 60 * 60 * 1000
@@ -624,13 +625,13 @@ test('8. Verification of medium fixes: Gmail normalization, 30-day sessions, acc
 
   // 3. accountLevels concurrency / first request race condition
   const newUserId = id('u_level_race')
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_tokens, requests, created_at)
     VALUES (?, 'LevelTest', ?, 'default', 'active', 0, 0, ?)
   `).run(newUserId, `${newUserId}@example.invalid`, now)
   const [level1, level2] = await Promise.all([
-    Promise.resolve().then(() => getAccountLevel(newUserId)),
-    Promise.resolve().then(() => getAccountLevel(newUserId)),
+    getAccountLevel(newUserId),
+    getAccountLevel(newUserId),
   ])
   assert.equal(level1.level, 1)
   assert.equal(level2.level, 1)
@@ -638,4 +639,78 @@ test('8. Verification of medium fixes: Gmail normalization, 30-day sessions, acc
   // 4. rotateActivityLogs runs without error and without rclone
   const rotateRes = await rotateActivityLogs('test')
   assert.ok(rotateRes.ok || rotateRes.skipped, 'Activity log rotation must complete without rclone')
+})
+
+test('9. API keys persist across customer logout and subsequent login session', async () => {
+  const now = nowIso()
+  const app = Fastify()
+  app.register(cookie)
+  await registerRoutes(app)
+
+  const userId = id('u_key_persist')
+  await db.prepare(`
+    INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
+    VALUES (?, 'Persist Tester', ?, 'default', 'active', 100, 100000, 0, ?)
+  `).run(userId, `${userId}@gmail.com`, now)
+
+  // Initial login session creates an API key
+  const session1 = await createUserSession(userId)
+  const createRes = await app.inject({
+    method: 'POST',
+    url: '/api/user/keys',
+    headers: {
+      cookie: `user_session=${session1.sessionId}`,
+    },
+    payload: { name: 'Persistent CLI Key' },
+  })
+  assert.equal(createRes.statusCode, 200)
+  const created = createRes.json()
+  assert.ok(created.secret && created.secret.startsWith('sk-'))
+  assert.equal(created.key.name, 'Persistent CLI Key')
+  assert.equal(created.key.status, 'active')
+  assert.equal(created.key.secret, null)
+
+  // Customer signs out
+  const logoutRes = await app.inject({
+    method: 'POST',
+    url: '/api/user/logout',
+    headers: {
+      cookie: `user_session=${session1.sessionId}`,
+    },
+  })
+  assert.equal(logoutRes.statusCode, 200)
+
+  // Old session is invalidated
+  const unauthRes = await app.inject({
+    method: 'GET',
+    url: '/api/user/keys',
+    headers: {
+      cookie: `user_session=${session1.sessionId}`,
+    },
+  })
+  assert.equal(unauthRes.statusCode, 401)
+
+  // Customer signs back in with a new session
+  const session2 = await createUserSession(userId)
+  const listRes = await app.inject({
+    method: 'GET',
+    url: '/api/user/keys',
+    headers: {
+      cookie: `user_session=${session2.sessionId}`,
+    },
+  })
+  assert.equal(listRes.statusCode, 200)
+  const keys = listRes.json().keys as Array<{
+    id: string
+    name: string
+    prefix: string
+    status: string
+    secret: string | null
+  }>
+  const persisted = keys.find((k) => k.id === created.key.id)
+  assert.ok(persisted, 'Created API key must remain visible after logout and re-login')
+  assert.equal(persisted.name, 'Persistent CLI Key')
+  assert.equal(persisted.prefix, created.key.prefix)
+  assert.equal(persisted.status, 'active')
+  assert.equal(persisted.secret, null)
 })

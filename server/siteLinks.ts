@@ -7,8 +7,8 @@ const KEYS: Record<keyof SiteLinks, string> = {
   telegramSupport: 'link_telegram_support',
 }
 
-function stored(kind: keyof SiteLinks) {
-  const raw = getSetting(KEYS[kind], '')
+async function stored(kind: keyof SiteLinks) {
+  const raw = await getSetting(KEYS[kind], '')
   if (!raw.trim()) return ''
   try {
     return sanitizeSiteLink(kind, raw)
@@ -17,18 +17,18 @@ function stored(kind: keyof SiteLinks) {
   }
 }
 
-export function getSiteLinks(): SiteLinks {
+export async function getSiteLinks(): Promise<SiteLinks> {
   return {
-    telegram: stored('telegram'),
-    x: stored('x'),
-    telegramSupport: stored('telegramSupport'),
+    telegram: await stored('telegram'),
+    x: await stored('x'),
+    telegramSupport: await stored('telegramSupport'),
   }
 }
 
-export function saveSiteLinks(input: Partial<SiteLinks>): SiteLinks {
+export async function saveSiteLinks(input: Partial<SiteLinks>): Promise<SiteLinks> {
   for (const kind of Object.keys(KEYS) as Array<keyof SiteLinks>) {
     if (input[kind] == null) continue
-    setSetting(KEYS[kind], sanitizeSiteLink(kind, input[kind]))
+    await setSetting(KEYS[kind], sanitizeSiteLink(kind, input[kind]))
   }
   return getSiteLinks()
 }

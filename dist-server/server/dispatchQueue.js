@@ -8,6 +8,7 @@ function createAbortError(reason) {
 const MAX_QUEUE_WAIT_MS = 15_000;
 let queue = [];
 let activeSlots = 0;
+let queueGeneration = 0;
 /** Tuned so the queue only matters when the upstream is genuinely saturated. */
 const MAX_CONCURRENT = 40;
 function drainLocked() {
@@ -27,13 +28,11 @@ export async function acquireDispatchSlot(userId, opts) {
     if (opts?.signal?.aborted) {
         throw createAbortError(opts.signal.reason);
     }
-    const settings = getGatewayFairnessSettings();
     if (activeSlots < MAX_CONCURRENT && queue.length === 0) {
         activeSlots += 1;
         return { waited: false, timedOut: false };
     }
-    const hasPaidRpm = getAccountRpm(userId).source !== 'free';
-    const priority = opts?.priority ?? (settings.subscriberPriority ? hasPaidRpm : false);
+    const generation = queueGeneration;
     return new Promise((resolve, reject) => {
         let timer;
         let onAbort;
@@ -60,7 +59,7 @@ export async function acquireDispatchSlot(userId, opts) {
         }
         const waiter = {
             userId,
-            priority,
+            priority: opts?.priority ?? false,
             resolve: () => {
                 cleanup();
                 resolve({ waited: true, timedOut: false });
@@ -81,6 +80,22 @@ export async function acquireDispatchSlot(userId, opts) {
             enqueuedAt: Date.now(),
         };
         queue.push(waiter);
+        if (opts?.priority === undefined) {
+            void Promise.all([
+                getGatewayFairnessSettings(),
+                getAccountRpm(userId),
+            ])
+                .then(([settings, rpm]) => {
+                if (queueGeneration !== generation)
+                    return;
+                if (!queue.includes(waiter))
+                    return;
+                waiter.priority = settings.subscriberPriority ? rpm.source !== 'free' : false;
+            })
+                .catch(() => {
+                /* keep default false if lookup fails */
+            });
+        }
         // A waiter may have been enqueued behind a drained slot window.
         drainLocked();
     });
@@ -102,6 +117,7 @@ export function dispatchQueueStats() {
 }
 /** Test hook: reset all queue state. */
 export function resetDispatchQueueForTests() {
+    queueGeneration += 1;
     for (const waiter of queue) {
         clearTimeout(waiter.timer);
         waiter.cleanup?.();

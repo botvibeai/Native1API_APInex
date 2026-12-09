@@ -99,14 +99,14 @@ function writeMeta(meta) {
 function stamp(iso) {
     return iso.replace(/[:.]/g, '-').replace(/Z$/, 'Z');
 }
-function userIdentity(userId) {
+async function userIdentity(userId) {
     if (!userId)
         return { userId: null, email: null, wallet: null, domain: null, displayId: null };
     try {
-        const row = db
+        const row = (await db
             .prepare(`SELECT display_id, email
          FROM users WHERE id = ?`)
-            .get(userId);
+            .get(userId));
         return {
             userId,
             displayId: row?.display_id ?? null,
@@ -122,11 +122,11 @@ function userIdentity(userId) {
 /**
  * Append one NDJSON activity line. Failures never break product flows.
  */
-export function logUserActivity(input) {
+export async function logUserActivity(input) {
     try {
         ensureDir();
         const when = nowIso();
-        const identity = userIdentity(input.userId);
+        const identity = await userIdentity(input.userId);
         const line = JSON.stringify({
             at: when,
             action: input.action,

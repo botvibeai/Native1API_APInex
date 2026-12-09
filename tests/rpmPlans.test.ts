@@ -10,18 +10,18 @@ import {
   upgradeUserRpm,
 } from '../server/rpmPlans.js'
 
-function seedUser(id: string, rpmPlan = 'free') {
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(id)
-  db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(id)
-  db.prepare(`DELETE FROM rpm_payments WHERE user_id = ?`).run(id)
-  db.prepare(
+async function seedUser(id: string, rpmPlan = 'free') {
+  await db.prepare(`DELETE FROM users WHERE id = ?`).run(id)
+  await db.prepare(`DELETE FROM rpm_grants WHERE user_id = ?`).run(id)
+  await db.prepare(`DELETE FROM rpm_payments WHERE user_id = ?`).run(id)
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, rpm_plan, created_at)
      VALUES (?, ?, ?, 'free', 'active', 0, 0, 0, ?, datetime('now'))`,
   ).run(id, id, `${id}@example.invalid`, rpmPlan)
 }
 
-test('rpm catalog has 4 plans by default and saves edits', () => {
-  const catalog = getRpmCatalog()
+test('rpm catalog has 4 plans by default and saves edits', async () => {
+  const catalog = await getRpmCatalog()
   assert.equal(catalog.length, 4)
   const free = catalog.find((p) => p.key === 'free')
   const standard = catalog.find((p) => p.key === 'standard')
@@ -32,7 +32,7 @@ test('rpm catalog has 4 plans by default and saves edits', () => {
   assert.equal(free.priceCents, 0)
   assert.equal(custom.custom, true)
 
-  const updated = saveRpmCatalog([
+  const updated = await saveRpmCatalog([
     { key: 'standard', rpm: 35, priceCents: 1200 },
     { key: 'high', rpm: 75, priceCents: 2400 },
   ])
@@ -44,35 +44,35 @@ test('rpm catalog has 4 plans by default and saves edits', () => {
   assert.equal(newHigh?.priceCents, 2400)
 
   // Restore standard test defaults
-  saveRpmCatalog([
+  await saveRpmCatalog([
     { key: 'standard', rpm: 30, priceCents: 1000 },
     { key: 'high', rpm: 60, priceCents: 2000 },
   ])
 })
 
-test('user starts on free RPM, upgrades via IPN credit, and can receive custom grant', () => {
+test('user starts on free RPM, upgrades via IPN credit, and can receive custom grant', async () => {
   const userId = 'user_rpm_test'
-  seedUser(userId)
+  await seedUser(userId)
 
-  const initial = getAccountRpm(userId)
+  const initial = await getAccountRpm(userId)
   assert.equal(initial.rpm, 5)
   assert.equal(initial.planKey, 'free')
   assert.equal(initial.source, 'free')
 
   // Simulate payment created
   const orderId = 'rpm_order_123'
-  db.prepare(
+  await db.prepare(
     `INSERT INTO rpm_payments
       (id, user_id, plan_key, rpm, amount_cents, status, order_id, created_at, updated_at)
      VALUES ('rpmpay_1', ?, 'standard', 30, 1000, 'waiting', ?, datetime('now'), datetime('now'))`,
   ).run(userId, orderId)
 
   // Credit payment
-  const res = creditRpmCryptoOrder(orderId, 'np_tx_999')
+  const res = await creditRpmCryptoOrder(orderId, 'np_tx_999')
   assert.ok(res && res.ok && !res.already)
   assert.equal(res.rpm, 30)
 
-  const upgraded = getAccountRpm(userId)
+  const upgraded = await getAccountRpm(userId)
   assert.equal(upgraded.rpm, 30)
   assert.equal(upgraded.planKey, 'standard')
   assert.equal(upgraded.source, 'plan')
@@ -83,37 +83,37 @@ test('user starts on free RPM, upgrades via IPN credit, and can receive custom g
   assert.ok(expiresMs < Date.now() + 31 * 24 * 60 * 60 * 1000)
 
   // Support grant overrides plan
-  setUserRpmGrant(userId, 150, 'VIP support deal')
-  const custom = getAccountRpm(userId)
+  await setUserRpmGrant(userId, 150, 'VIP support deal')
+  const custom = await getAccountRpm(userId)
   assert.equal(custom.rpm, 150)
   assert.equal(custom.source, 'grant')
   assert.equal(custom.termLabel, 'Custom')
 
   // Clearing custom grant falls back to purchased plan
-  setUserRpmGrant(userId, null)
-  const restored = getAccountRpm(userId)
+  await setUserRpmGrant(userId, null)
+  const restored = await getAccountRpm(userId)
   assert.equal(restored.rpm, 30)
   assert.equal(restored.source, 'plan')
 })
 
-test('upgradeUserRpm upgrades user to 30 RPM and 60 RPM with 30-day expiration', () => {
+test('upgradeUserRpm upgrades user to 30 RPM and 60 RPM with 30-day expiration', async () => {
   const userId = 'user_rpm_upgrade_test'
-  seedUser(userId)
+  await seedUser(userId)
 
-  const upgraded30 = upgradeUserRpm(userId, { rpm: 30, days: 30, paymentId: 'card_test_30' })
+  const upgraded30 = await upgradeUserRpm(userId, { rpm: 30, days: 30, paymentId: 'card_test_30' })
   assert.equal(upgraded30.rpm, 30)
   assert.equal(upgraded30.planKey, 'standard')
 
-  const state30 = getAccountRpm(userId)
+  const state30 = await getAccountRpm(userId)
   assert.equal(state30.rpm, 30)
   assert.equal(state30.planKey, 'standard')
   assert.equal(state30.source, 'plan')
 
-  const upgraded60 = upgradeUserRpm(userId, { rpm: 60, days: 30, paymentId: 'card_test_60' })
+  const upgraded60 = await upgradeUserRpm(userId, { rpm: 60, days: 30, paymentId: 'card_test_60' })
   assert.equal(upgraded60.rpm, 60)
   assert.equal(upgraded60.planKey, 'high')
 
-  const state60 = getAccountRpm(userId)
+  const state60 = await getAccountRpm(userId)
   assert.equal(state60.rpm, 60)
   assert.equal(state60.planKey, 'high')
   assert.equal(state60.source, 'plan')

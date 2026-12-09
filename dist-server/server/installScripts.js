@@ -7,13 +7,13 @@ const API_ORIGIN = () => apiOrigin();
 const API_BASE = () => apiBaseUrl();
 const NAME = () => siteName();
 const SLUG = () => brandSlug();
-function activeModelSpecs(limit = 12) {
-    const rows = db
+async function activeModelSpecs(limit = 12) {
+    const rows = (await db
         .prepare(`SELECT id, name FROM model_catalog
        WHERE status = 'active'
        ORDER BY name ASC
        LIMIT ?`)
-        .all(limit);
+        .all(limit));
     if (rows.length > 0)
         return rows.map((row) => ({ id: row.id, name: row.name }));
     return [
@@ -60,7 +60,7 @@ export function resolveInstallOs(raw, userAgent) {
         return 'macos';
     return 'linux';
 }
-export function buildInstallScript(tool, os) {
+export async function buildInstallScript(tool, os) {
     if (os === 'windows')
         return buildWindowsScript(tool);
     return buildUnixScript(tool);
@@ -72,7 +72,7 @@ function installEndpoint(tool, os) {
         q.set('os', os);
     return `${site}/i?${q.toString()}`;
 }
-function buildUnixScript(tool) {
+async function buildUnixScript(tool) {
     switch (tool) {
         case 'cursor':
             return cursorUnix();
@@ -90,7 +90,7 @@ function buildUnixScript(tool) {
             return hermesUnix();
     }
 }
-function buildWindowsScript(tool) {
+async function buildWindowsScript(tool) {
     switch (tool) {
         case 'cursor':
             return cursorWindows();
@@ -108,8 +108,8 @@ function buildWindowsScript(tool) {
             return hermesWindows();
     }
 }
-function cursorUnix() {
-    const specs = activeModelSpecs();
+async function cursorUnix() {
+    const specs = await activeModelSpecs();
     const baseUrl = API_BASE();
     const defaultModel = defaultModelId(specs);
     const modelSpecsPy = specs
@@ -286,9 +286,9 @@ print("Restart Cursor to load the models and key.")
 PY_SETUP
 `;
 }
-function codexUnix() {
+async function codexUnix() {
     const baseUrl = API_BASE();
-    const model = defaultModelId(activeModelSpecs());
+    const model = defaultModelId(await activeModelSpecs());
     const endpoint = installEndpoint('codex');
     return `#!/usr/bin/env bash
 set -euo pipefail
@@ -337,10 +337,10 @@ echo "Backup: $BACKUP_DIR"
 echo "Restart Codex."
 `;
 }
-function claudeCodeUnix() {
+async function claudeCodeUnix() {
     // Claude Code always joins BASE + "/v1/messages". Do NOT include /v1 here.
     const baseUrl = API_ORIGIN();
-    const specs = activeModelSpecs();
+    const specs = await activeModelSpecs();
     const opus = specs.find((s) => /opus/i.test(s.id) || /opus/i.test(s.name))?.id ?? 'claude/opus-5';
     const sonnet = specs.find((s) => /sonnet/i.test(s.id) || /sonnet/i.test(s.name))?.id ??
         specs.find((s) => /claude/i.test(s.id))?.id ??
@@ -476,9 +476,9 @@ echo "Done. Profile: $PROFILE"
 echo "Fully quit Claude Desktop (Cmd+Q) and reopen."
 `;
 }
-function opencodeUnix() {
+async function opencodeUnix() {
     const baseUrl = API_BASE();
-    const specs = activeModelSpecs();
+    const specs = await activeModelSpecs();
     const defaultModel = defaultModelId(specs);
     const modelsMap = {};
     for (const m of specs.slice(0, 12)) {
@@ -547,8 +547,8 @@ Write-Host "${NAME()} — ${title}"
 Write-Host ""
 `;
 }
-function cursorWindows() {
-    const specs = activeModelSpecs();
+async function cursorWindows() {
+    const specs = await activeModelSpecs();
     const baseUrl = API_BASE();
     const defaultModel = defaultModelId(specs);
     const modelsJsonB64 = Buffer.from(JSON.stringify(specs)).toString('base64');
@@ -642,9 +642,9 @@ Write-Utf8NoBom $tmp $script
 try { & $py.Source $tmp } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
 `;
 }
-function codexWindows() {
+async function codexWindows() {
     const baseUrl = API_BASE();
-    const model = defaultModelId(activeModelSpecs());
+    const model = defaultModelId(await activeModelSpecs());
     return `${psHeader('connect Codex')}
 $dir = Join-Path $env:USERPROFILE ".codex"
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
@@ -668,10 +668,10 @@ $authContent | Write-Utf8NoBom (Join-Path $dir "auth.json")
 Write-Host "Done. Config written to $dir. Restart Codex."
 `;
 }
-function claudeCodeWindows() {
+async function claudeCodeWindows() {
     // Claude Code always joins BASE + "/v1/messages". Do NOT include /v1 here.
     const baseUrl = API_ORIGIN();
-    const specs = activeModelSpecs();
+    const specs = await activeModelSpecs();
     const opus = specs.find((s) => /opus/i.test(s.id) || /opus/i.test(s.name))?.id ?? 'claude/opus-5';
     const sonnet = specs.find((s) => /sonnet/i.test(s.id) || /sonnet/i.test(s.name))?.id ??
         specs.find((s) => /claude/i.test(s.id))?.id ??
@@ -742,8 +742,8 @@ if (Test-Path $p1Config) {
 Write-Host "Done. Fully quit Claude Desktop and reopen."
 `;
 }
-function opencodeWindows() {
-    const specs = activeModelSpecs();
+async function opencodeWindows() {
+    const specs = await activeModelSpecs();
     const baseUrl = API_BASE();
     const defaultModel = defaultModelId(specs);
     const modelsMap = {};
@@ -779,9 +779,9 @@ Write-Host ('Active model set to: ' + ${psQuote(`${SLUG()}/${defaultModel}`)})
 Write-Host "Run opencode in your terminal to start."
 `;
 }
-function hermesUnix() {
+async function hermesUnix() {
     const baseUrl = API_BASE();
-    const specs = activeModelSpecs(24);
+    const specs = await activeModelSpecs(24);
     const defaultModel = defaultModelId(specs);
     const yamlModels = specs.map((s) => `      - ${JSON.stringify(s.id)}`).join('\n');
     const endpoint = installEndpoint('hermes');
@@ -832,8 +832,8 @@ echo "Done. Config written to $H_DIR (backups: *.${SLUG()}.bak)."
 echo "IMPORTANT: Fully quit Hermes (Quit / Cmd+Q, not just closing the window) and reopen it — otherwise changes won't apply."
 `;
 }
-function hermesWindows() {
-    const specs = activeModelSpecs(24);
+async function hermesWindows() {
+    const specs = await activeModelSpecs(24);
     const baseUrl = API_BASE();
     const defaultModel = defaultModelId(specs);
     const yamlModels = specs.map((s) => `      - ${JSON.stringify(s.id)}`).join('\n');
@@ -959,8 +959,8 @@ Write-Host "Models: free/kimi-k3, gpt-6.1-sol, claude-opus-5.5, grok-4.7"
 Write-Host "Try: kimi -p 'Reply with the single word pong' -m ${SLUG()}/gpt-6.1-sol"
 `;
 }
-export function installMeta() {
-    const specs = activeModelSpecs();
+export async function installMeta() {
+    const specs = await activeModelSpecs();
     return {
         baseUrl: API_BASE(),
         siteUrl: SITE_URL(),

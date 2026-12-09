@@ -10,8 +10,8 @@ const { expireStalePaymentInvoices, PAYMENT_TTL_MS, MAX_INVOICES_PER_WINDOW } = 
 
 const tables = ['crypto_payments', 'subscription_payments']
 
-function insertPayment(table: string, id: string, status: string, createdAt: string, creditedAt: string | null) {
-  let columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+async function insertPayment(table: string, id: string, status: string, createdAt: string, creditedAt: string | null) {
+  let columns = await db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
     name: string
     type: string
     notnull: number
@@ -19,7 +19,7 @@ function insertPayment(table: string, id: string, status: string, createdAt: str
     pk: number
   }>
   if (columns.length === 0) {
-    db.exec(`CREATE TABLE ${table} (
+    await db.exec(`CREATE TABLE ${table} (
       id TEXT PRIMARY KEY,
       status TEXT NOT NULL,
       raw_status TEXT,
@@ -27,7 +27,7 @@ function insertPayment(table: string, id: string, status: string, createdAt: str
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`)
-    columns = db.prepare(`PRAGMA table_info(${table})`).all() as typeof columns
+    columns = await db.prepare(`PRAGMA table_info(${table})`).all() as typeof columns
   }
   const values: Record<string, unknown> = {
     id,
@@ -43,7 +43,7 @@ function insertPayment(table: string, id: string, status: string, createdAt: str
   }
   const names = Object.keys(values).filter((name) => columns.some((column) => column.name === name))
   const placeholders = names.map(() => '?').join(', ')
-  db.prepare(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${placeholders})`).run(...names.map((name) => values[name]))
+  await db.prepare(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${placeholders})`).run(...names.map((name) => values[name]))
 }
 
 test('invoice policy is 7 creates per 15 minutes', () => {
@@ -51,25 +51,25 @@ test('invoice policy is 7 creates per 15 minutes', () => {
   assert.equal(MAX_INVOICES_PER_WINDOW, 7)
 })
 
-test('stale open invoices expire across every payment table', () => {
-  db.pragma('foreign_keys = OFF')
+test('stale open invoices expire across every payment table', async () => {
+  await db.exec('PRAGMA foreign_keys = OFF')
   const now = new Date('2026-09-02T12:00:00.000Z')
   const stale = '2026-09-02T11:44:59.000Z'
   const fresh = '2026-09-02T11:45:01.000Z'
 
   for (const table of tables) {
-    insertPayment(table, `${table}-stale`, 'waiting', stale, null)
-    insertPayment(table, `${table}-fresh`, 'waiting', fresh, null)
-    insertPayment(table, `${table}-paid`, 'finished', stale, stale)
+    await insertPayment(table, `${table}-stale`, 'waiting', stale, null)
+    await insertPayment(table, `${table}-fresh`, 'waiting', fresh, null)
+    await insertPayment(table, `${table}-paid`, 'finished', stale, stale)
   }
 
-  assert.equal(expireStalePaymentInvoices(now), tables.length)
+  assert.equal(await expireStalePaymentInvoices(now), tables.length)
 
   for (const table of tables) {
-    const rows = db.prepare(`SELECT id, status FROM ${table} ORDER BY id`).all() as Array<{ id: string; status: string }>
+    const rows = await db.prepare(`SELECT id, status FROM ${table} ORDER BY id`).all() as Array<{ id: string; status: string }>
     assert.equal(rows.find((row) => row.id.endsWith('-stale'))?.status, 'expired')
     assert.equal(rows.find((row) => row.id.endsWith('-fresh'))?.status, 'waiting')
     assert.equal(rows.find((row) => row.id.endsWith('-paid'))?.status, 'finished')
   }
-  db.pragma('foreign_keys = ON')
+  await db.exec('PRAGMA foreign_keys = ON')
 })

@@ -40,17 +40,17 @@ function payFromRow(row) {
         tokensSold: money(Number(row.tokens_sold) || 0),
     };
 }
-function tableColumns(table) {
+async function tableColumns(table) {
     try {
-        return new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+        return new Set((await db.prepare(`PRAGMA table_info(${table})`).all()).map((c) => c.name));
     }
     catch {
         return new Set();
     }
 }
 /** Aggregate paid rows with optional since/until filters on credited_at. */
-function sumPaymentTable(table, opts = {}) {
-    const cols = tableColumns(table);
+async function sumPaymentTable(table, opts = {}) {
+    const cols = await tableColumns(table);
     if (!cols.has('credited_at') || !cols.has('amount_cents')) {
         return opts.groupByDay || opts.groupByTier ? [] : emptyPay();
     }
@@ -83,9 +83,9 @@ function sumPaymentTable(table, opts = {}) {
     const hasPay = cols.has('pay_amount');
     const solAmountExpr = hasRaw || hasPay
         ? `CASE
-      WHEN ${hasRaw ? `CAST(COALESCE(expected_raw_amount, '0') AS REAL) > 0` : '0'}
+      WHEN ${hasRaw ? `CAST(COALESCE(expected_raw_amount, '0') AS REAL) > 0` : 'FALSE'}
         THEN ${hasRaw ? `CAST(COALESCE(expected_raw_amount, '0') AS REAL) / 1000000000.0` : '0'}
-      WHEN ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL) >= 1000` : '0'}
+      WHEN ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL) >= 1000` : 'FALSE'}
         THEN ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL) / 1000000000.0` : '0'}
       ELSE ${hasPay ? `CAST(COALESCE(pay_amount, '0') AS REAL)` : '0'}
     END`
@@ -110,33 +110,33 @@ function sumPaymentTable(table, opts = {}) {
     if (opts.groupByDay)
         group.push('day');
     if (opts.groupByTier && cols.has('tier'))
-        group.push('tier');
+        group.push('lower(tier)');
     const sql = `SELECT ${selectBits.filter(Boolean).join(', ')}
     FROM ${table}
     WHERE ${where.join(' AND ')}
     ${group.length ? `GROUP BY ${group.join(', ')}` : ''}`;
     if (opts.groupByDay || opts.groupByTier) {
-        return db.prepare(sql).all(...params);
+        return (await db.prepare(sql).all(...params));
     }
-    return db.prepare(sql).get(...params);
+    return (await db.prepare(sql).get(...params));
 }
-function countUsersSeen(sinceMs, now = new Date()) {
-    return Number(db
+async function countUsersSeen(sinceMs, now = new Date()) {
+    return Number((await db
         .prepare(`SELECT COUNT(*) AS count FROM users WHERE last_seen_at >= ?`)
-        .get(isoAgo(sinceMs, now))?.count ?? 0);
+        .get(isoAgo(sinceMs, now)))?.count ?? 0);
 }
-function countUsersCreated(sinceMs, now = new Date()) {
-    return Number(db
+async function countUsersCreated(sinceMs, now = new Date()) {
+    return Number((await db
         .prepare(`SELECT COUNT(*) AS count FROM users WHERE created_at >= ?`)
-        .get(isoAgo(sinceMs, now))?.count ?? 0);
+        .get(isoAgo(sinceMs, now)))?.count ?? 0);
 }
-function playgroundStats(now = new Date()) {
+async function playgroundStats(now = new Date()) {
     const h1 = isoAgo(3_600_000, now);
     const d1 = isoAgo(DAY_MS, now);
     const d7 = isoAgo(7 * DAY_MS, now);
     const d31 = isoAgo(31 * DAY_MS, now);
     try {
-        const row = db
+        const row = (await db
             .prepare(`SELECT
            COUNT(DISTINCT CASE WHEN e.created_at >= ? THEN e.user_id END) AS users1h,
            COUNT(DISTINCT CASE WHEN e.created_at >= ? THEN e.user_id END) AS users24h,
@@ -151,7 +151,7 @@ function playgroundStats(now = new Date()) {
          FROM usage_events e
          INNER JOIN api_keys k ON k.id = e.api_key_id
          WHERE k.name = '__playground' AND e.user_id IS NOT NULL`)
-            .get(h1, d1, d7, d31, h1, d1, d7, d31);
+            .get(h1, d1, d7, d31, h1, d1, d7, d31));
         return {
             users1h: Number(row.users1h) || 0,
             users24h: Number(row.users24h) || 0,
@@ -172,14 +172,14 @@ function playgroundStats(now = new Date()) {
         };
     }
 }
-function apiUserWindows(now = new Date()) {
+async function apiUserWindows(now = new Date()) {
     const m1 = isoAgo(60_000, now);
     const m5 = isoAgo(300_000, now);
     const h1 = isoAgo(3_600_000, now);
     const d1 = isoAgo(DAY_MS, now);
     const d7 = isoAgo(7 * DAY_MS, now);
     const d31 = isoAgo(31 * DAY_MS, now);
-    const row = db
+    const row = (await db
         .prepare(`SELECT
          COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS current,
          COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS last5m,
@@ -189,7 +189,7 @@ function apiUserWindows(now = new Date()) {
          COUNT(DISTINCT user_id) AS last31d
        FROM usage_events
        WHERE user_id IS NOT NULL AND created_at >= ?`)
-        .get(m1, m5, h1, d1, d7, d31);
+        .get(m1, m5, h1, d1, d7, d31));
     return {
         current: Number(row.current) || 0,
         last5m: Number(row.last5m) || 0,
@@ -205,8 +205,8 @@ function formatAssetTotals(sol) {
         solLabel: sol > 0 ? `${money(sol)} SOL` : '—',
     };
 }
-function buildDashboardRow(label, since, until, opts) {
-    const tokens = payFromRow(sumPaymentTable('crypto_payments', { since, until }));
+async function buildDashboardRow(label, since, until, opts) {
+    const tokens = payFromRow((await sumPaymentTable('crypto_payments', { since, until })));
     const totalBuys = tokens.buys;
     const totalSol = tokens.sol;
     const totalUsd = tokens.usd;
@@ -222,22 +222,22 @@ function buildDashboardRow(label, since, until, opts) {
         usdLabel: `$${money(totalUsd).toFixed(2)}`,
     };
 }
-function listDashboardDays(limitDays = 60) {
+async function listDashboardDays(limitDays = 60) {
     const daySet = new Set();
-    const collect = (table) => {
-        const rows = db
+    const collect = async (table) => {
+        const rows = (await db
             .prepare(`SELECT substr(credited_at, 1, 10) AS day
          FROM ${table}
          WHERE credited_at IS NOT NULL
          GROUP BY day
          ORDER BY day DESC
          LIMIT ?`)
-            .all(limitDays);
+            .all(limitDays));
         for (const row of rows)
             if (row.day)
                 daySet.add(row.day);
     };
-    collect('crypto_payments');
+    await collect('crypto_payments');
     return [...daySet].sort((a, b) => (a < b ? 1 : -1)).slice(0, limitDays);
 }
 function eachUtcDay(from, to) {
@@ -332,21 +332,21 @@ export async function buildAdminStatistics(input) {
     catch {
         /* keep zeros — stored USD still works */
     }
-    const totalUsers = Number(db.prepare(`SELECT COUNT(*) AS count FROM users`).get()?.count ?? 0);
-    const summaryRows = [
+    const totalUsers = Number((await db.prepare(`SELECT COUNT(*) AS count FROM users`).get())?.count ?? 0);
+    const summaryRows = await Promise.all([
         buildDashboardRow('Last 24h', isoAgo(DAY_MS, now)),
         buildDashboardRow('Last 7 days', isoAgo(7 * DAY_MS, now)),
         buildDashboardRow('Last 30 days', isoAgo(30 * DAY_MS, now)),
         buildDashboardRow('All time'),
-    ];
-    const dashboardDays = listDashboardDays(45);
+    ]);
+    const dashboardDays = await listDashboardDays(45);
     const earliestDay = dashboardDays[dashboardDays.length - 1];
     const sinceEarliestIso = earliestDay ? `${earliestDay}T00:00:00.000Z` : undefined;
     // Bulk query daily payment data once across all 45 days instead of 180 sequential queries
-    const allTokensDays = sumPaymentTable('crypto_payments', {
+    const allTokensDays = (await sumPaymentTable('crypto_payments', {
         since: sinceEarliestIso,
         groupByDay: true,
-    }) || [];
+    })) || [];
     const tokensByDay = new Map(allTokensDays.map((r) => [r.day || '', payFromRow(r)]));
     const dayRows = dashboardDays.map((day) => {
         const tokens = tokensByDay.get(day) || emptyPay();
@@ -366,24 +366,31 @@ export async function buildAdminStatistics(input) {
         };
     });
     // Charts — daily series. Fast single-query aggregation with GROUP BY substr(created_at, 1, 10)
-    const dailyUsers = (table, idColumn, timestampColumn = 'created_at') => {
-        const rows = db.prepare(`SELECT substr(${timestampColumn}, 1, 10) AS day, COUNT(DISTINCT ${idColumn}) AS count
-       FROM ${table}
-       WHERE ${timestampColumn} >= ? AND ${timestampColumn} < ?
-       GROUP BY day`).all(range.fromIso, range.toIsoExclusive);
+    const dailyUsers = async (table, idColumn, timestampColumn = 'created_at') => {
+        const rows = (await db
+            .prepare(`SELECT substr(${timestampColumn}, 1, 10) AS day, COUNT(DISTINCT ${idColumn}) AS count
+         FROM ${table}
+         WHERE ${timestampColumn} >= ? AND ${timestampColumn} < ?
+         GROUP BY day`)
+            .all(range.fromIso, range.toIsoExclusive));
         const map = new Map(rows.map((r) => [String(r.day ?? ''), Number(r.count) || 0]));
         return range.days.map((day) => ({
             day,
             value: map.get(day) ?? 0,
         }));
     };
-    const activeRows = dailyUsers('usage_events', 'user_id');
-    const newUserRows = dailyUsers('users', 'id');
-    const dailyAgg = (table) => sumPaymentTable(table, {
+    const dailyAgg = async (table) => (await sumPaymentTable(table, {
         since: range.fromIso,
         until: range.toIsoExclusive,
         groupByDay: true,
-    });
+    }));
+    const [activeRows, newUserRows, cryptoDailyRows, subDailyRows, rpmDailyRows] = await Promise.all([
+        dailyUsers('usage_events', 'user_id'),
+        dailyUsers('users', 'id'),
+        dailyAgg('crypto_payments'),
+        dailyAgg('subscription_payments'),
+        dailyAgg('rpm_payments'),
+    ]);
     const toMetricMaps = (rows, valueKey = 'usd') => {
         const valueMap = new Map();
         const extra = new Map();
@@ -401,9 +408,9 @@ export async function buildAdminStatistics(input) {
         }
         return { valueMap, extra };
     };
-    const topUpsDaily = toMetricMaps(dailyAgg('crypto_payments'), 'usd');
-    const subscriptionsDaily = toMetricMaps(dailyAgg('subscription_payments'), 'usd');
-    const rpmDaily = toMetricMaps(dailyAgg('rpm_payments'), 'usd');
+    const topUpsDaily = toMetricMaps(cryptoDailyRows, 'usd');
+    const subscriptionsDaily = toMetricMaps(subDailyRows, 'usd');
+    const rpmDaily = toMetricMaps(rpmDailyRows, 'usd');
     const chartSeries = {
         subscriptionPurchases: buildSeries(range.days, subscriptionsDaily.valueMap, subscriptionsDaily.extra),
         activeUsers: buildSeries(range.days, dayMapFromRows(activeRows)),
@@ -430,20 +437,20 @@ export async function buildAdminStatistics(input) {
     const formatRefIdentity = (row) => row.domain || row.email || row.name || row.userId || '—';
     if (needle) {
         const like = `%${needle}%`;
-        const owner = db
+        const owner = (await db
             .prepare(`SELECT id, display_id AS userId, name, email
          FROM users
          WHERE email LIKE ? OR CAST(display_id AS TEXT) = ?
          LIMIT 1`)
-            .get(like, needle);
+            .get(like, needle));
         if (owner?.id) {
-            const invited = db
+            const invited = (await db
                 .prepare(`SELECT u.display_id AS referralId, u.name AS referralName, u.email AS referralEmail,
                   u.created_at AS date
            FROM users u
            WHERE u.referred_by = ?
            ORDER BY datetime(u.created_at) DESC`)
-                .all(owner.id);
+                .all(owner.id));
             referrals = invited.map((row, index) => ({
                 id: index + 1,
                 referral: formatRefIdentity({
@@ -462,7 +469,7 @@ export async function buildAdminStatistics(input) {
     }
     else {
         // Full referral pairs list when no search filter.
-        const pairs = db
+        const pairs = (await db
             .prepare(`SELECT
            r.display_id AS referralId,
            r.name AS referralName,
@@ -476,7 +483,7 @@ export async function buildAdminStatistics(input) {
          WHERE r.referred_by IS NOT NULL AND r.referred_by != ''
          ORDER BY datetime(r.created_at) DESC
          LIMIT 500`)
-            .all();
+            .all());
         referrals = pairs.map((row, index) => ({
             id: index + 1,
             referral: formatRefIdentity({
@@ -494,6 +501,19 @@ export async function buildAdminStatistics(input) {
             date: row.date,
         }));
     }
+    const [seen1m, seen5m, seen1h, seen24h, seen7d, seen31d, apiUsers, newToday, newWeek, newMonth, playground,] = await Promise.all([
+        countUsersSeen(60_000, now),
+        countUsersSeen(300_000, now),
+        countUsersSeen(3_600_000, now),
+        countUsersSeen(DAY_MS, now),
+        countUsersSeen(7 * DAY_MS, now),
+        countUsersSeen(31 * DAY_MS, now),
+        apiUserWindows(now),
+        countUsersCreated(DAY_MS, now),
+        countUsersCreated(7 * DAY_MS, now),
+        countUsersCreated(30 * DAY_MS, now),
+        playgroundStats(now),
+    ]);
     const finalResult = {
         prices: {
             solUsd,
@@ -501,21 +521,21 @@ export async function buildAdminStatistics(input) {
         },
         statistics: {
             online: {
-                current: countUsersSeen(60_000, now),
-                last5m: countUsersSeen(300_000, now),
-                last1h: countUsersSeen(3_600_000, now),
-                last24h: countUsersSeen(DAY_MS, now),
-                last7d: countUsersSeen(7 * DAY_MS, now),
-                last31d: countUsersSeen(31 * DAY_MS, now),
+                current: seen1m,
+                last5m: seen5m,
+                last1h: seen1h,
+                last24h: seen24h,
+                last7d: seen7d,
+                last31d: seen31d,
             },
-            apiUsers: apiUserWindows(now),
+            apiUsers,
             users: {
                 total: totalUsers,
-                newToday: countUsersCreated(DAY_MS, now),
-                newWeek: countUsersCreated(7 * DAY_MS, now),
-                newMonth: countUsersCreated(30 * DAY_MS, now),
+                newToday,
+                newWeek,
+                newMonth,
             },
-            playground: playgroundStats(now),
+            playground,
         },
         dashboard: [...summaryRows, ...dayRows],
         charts: {

@@ -35,95 +35,95 @@ test('only Gemini 3.1 Pro and 3.7 Flash are catalog-supported', () => {
   assert.equal(isSupportedGeminiModel('google/gemma-4-27b'), true)
 })
 
-test('provider pools use one key to exhaustion before advancing to the next key', () => {
+test('provider pools use one key to exhaustion before advancing to the next key', async () => {
   const provider = 'apinex'
   const base = Date.now()
-  const add = (id: string, secret: string, priority: number, createdAt: string) => {
-    db.prepare(
+  const add = async (id: string, secret: string, priority: number, createdAt: string) => {
+    await db.prepare(
       `INSERT INTO provider_keys
         (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status, priority, created_at)
        VALUES (?, ?, ?, ?, ?, 0, 0, 'healthy', ?, ?)`,
     ).run(id, provider, `${id}@example.test`, secret, `${secret.slice(0, 8)}…`, priority, createdAt)
   }
 
-  add('pool-first', 'pool-first-secret', 100, new Date(base).toISOString())
-  add('pool-second', 'pool-second-secret', 100, new Date(base + 1).toISOString())
-  add('pool-priority', 'pool-priority-secret', 50, new Date(base + 2).toISOString())
+  await add('pool-first', 'pool-first-secret', 100, new Date(base).toISOString())
+  await add('pool-second', 'pool-second-secret', 100, new Date(base + 1).toISOString())
+  await add('pool-priority', 'pool-priority-secret', 50, new Date(base + 2).toISOString())
 
-  assert.deepEqual(pickProviderSecrets(provider), [
+  assert.deepEqual(await pickProviderSecrets(provider), [
     'pool-priority-secret',
     'pool-first-secret',
     'pool-second-secret',
   ])
 })
 
-test('an auth failure permanently excludes a key from its pool', () => {
+test('an auth failure permanently excludes a key from its pool', async () => {
   const keyId = 'apinex-auth-failed'
   const secret = 'apinex-auth-failed-secret'
-  db.prepare(
+  await db.prepare(
     `INSERT INTO provider_keys
       (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status, priority, created_at)
      VALUES (?, 'apinex', ?, ?, ?, 0, 0, 'pending', 1, ?)`,
   ).run(keyId, 'failed@example.test', secret, 'apx-au…', new Date().toISOString())
 
-  markProviderSecretFailed(secret, 'HTTP 401', 401)
+  await markProviderSecretFailed(secret, 'HTTP 401', 401)
 
   assert.equal(
-    (db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId) as { status: string }).status,
+    ((await db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId)) as { status: string }).status,
     'exhausted',
   )
-  assert.equal(pickProviderSecrets('apinex').includes(secret), false)
+  assert.equal((await pickProviderSecrets('apinex')).includes(secret), false)
 })
 
-test('an unexplained 403 does not exhaust a healthy pool key', () => {
+test('an unexplained 403 does not exhaust a healthy pool key', async () => {
   const keyId = 'apinex-temporary-403'
   const secret = 'apinex-temporary-403-secret'
-  db.prepare(
+  await db.prepare(
     `INSERT INTO provider_keys
       (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status, priority, created_at)
      VALUES (?, 'apinex', ?, ?, ?, 0, 500, 'healthy', 1, ?)`,
   ).run(keyId, 'temporary@example.test', secret, 'apx-te…', new Date().toISOString())
 
-  markProviderSecretFailed(secret, 'HTTP 403', 403)
+  await markProviderSecretFailed(secret, 'HTTP 403', 403)
 
   assert.equal(
-    (db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId) as { status: string }).status,
+    ((await db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId)) as { status: string }).status,
     'healthy',
   )
-  assert.equal(pickProviderSecrets('apinex').includes(secret), true)
+  assert.equal((await pickProviderSecrets('apinex')).includes(secret), true)
 })
 
-test('a temporary infrastructure 403 does not exhaust a valid key', () => {
+test('a temporary infrastructure 403 does not exhaust a valid key', async () => {
   const keyId = 'apinex-timeout-403'
   const secret = 'apinex-timeout-403-secret'
-  db.prepare(
+  await db.prepare(
     `INSERT INTO provider_keys
       (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status, priority, created_at)
      VALUES (?, 'apinex', ?, ?, ?, 0, 0, 'active', 1, ?)`,
   ).run(keyId, 'temporary@example.test', secret, 'apx-to…', new Date().toISOString())
 
-  markProviderSecretFailed(secret, 'upstream request timeout', 403)
+  await markProviderSecretFailed(secret, 'upstream request timeout', 403)
 
   assert.equal(
-    (db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId) as { status: string }).status,
+    ((await db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId)) as { status: string }).status,
     'active',
   )
-  assert.equal(pickProviderSecrets('apinex').includes(secret), true)
+  assert.equal((await pickProviderSecrets('apinex')).includes(secret), true)
 })
 
-test('an explicit credential 403 exhausts the key', () => {
+test('an explicit credential 403 exhausts the key', async () => {
   const keyId = 'apinex-invalid-403'
   const secret = 'apinex-invalid-403-secret'
-  db.prepare(
+  await db.prepare(
     `INSERT INTO provider_keys
       (id, provider, email, secret, secret_hint, balance_tokens, balance_usd_cents, status, priority, created_at)
      VALUES (?, 'apinex', ?, ?, ?, 0, 500, 'healthy', 1, ?)`,
   ).run(keyId, 'invalid@example.test', secret, 'apx-in…', new Date().toISOString())
 
-  markProviderSecretFailed(secret, 'Invalid API key', 403)
+  await markProviderSecretFailed(secret, 'Invalid API key', 403)
 
   assert.equal(
-    (db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId) as { status: string }).status,
+    ((await db.prepare(`SELECT status FROM provider_keys WHERE id = ?`).get(keyId)) as { status: string }).status,
     'exhausted',
   )
 })

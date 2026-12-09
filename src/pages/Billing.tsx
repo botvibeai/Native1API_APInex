@@ -3,8 +3,10 @@ import { useToast } from '../components/Toast'
 import {
   userApi,
   type BillingConfig,
+  type BillingPayment,
 } from '../auth/userApi'
 import { formatUsdBalance, formatUsdExact } from '../../shared/billing'
+import { isTopLevelWindow, sanitizePayPalCheckoutUrl } from '../lib/safePayPalUrl'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import './Billing.css'
@@ -27,7 +29,10 @@ export function Billing() {
   const { user, refresh } = useCustomer()
   const { toast } = useToast()
   const [config, setConfig] = useState<BillingConfig | null>(null)
+  const [payments, setPayments] = useState<BillingPayment[]>([])
   const [amount, setAmount] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string | null>(null)
   const [watchPaymentId, setWatchPaymentId] = useState<string | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -41,6 +46,8 @@ export function Billing() {
   const isAmountBelowMin = amount.trim() !== '' && Number.isFinite(numAmount) && numAmount < minTopupDollars
   const promoBonusPct = config?.promoBoost?.bonusPct ?? 0
   const promoExpiresAt = config?.promoBoost?.expiresAt ?? null
+  const paypalEnabled = Boolean(config?.configured)
+  const isSandbox = config?.paypal?.env === 'sandbox'
 
   useEffect(() => {
     if (!promoExpiresAt) return
@@ -53,6 +60,7 @@ export function Billing() {
 
   const refreshPayments = useCallback(async () => {
     const data = await userApi.billingPayments()
+    setPayments(data.payments)
     return data.payments
   }, [])
 
@@ -67,41 +75,64 @@ export function Billing() {
         if (first) setAmount(String(first / 100))
       })
       .catch((reason) => {
-        toast(reason instanceof Error ? reason.message : 'Could not load billing', 'error')
+        if (!cancelled) {
+          toast(reason instanceof Error ? reason.message : 'Could not load billing', 'error')
+        }
       })
+    void refreshPayments().catch(() => undefined)
     return () => {
       cancelled = true
     }
-  }, [toast])
+  }, [refreshPayments, toast])
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const paymentId = params.get('payment')
+    const token = params.get('token') || undefined
     const paid = params.get('paid') === '1'
     const canceled = params.get('canceled') === '1'
 
     if (canceled || params.get('status') === 'canceled' || params.get('status') === 'failed') {
+      if (paymentId) {
+        void userApi.cancelTopup(paymentId).catch(() => undefined)
+      }
       toast('Payment canceled', 'info')
-      setBanner(null)
+      setBanner('Payment canceled. No funds were charged.')
+      setPendingCheckoutUrl(null)
+      setWatchPaymentId(null)
       window.history.replaceState({}, '', '/billing')
+      void refreshPayments().catch(() => undefined)
       return
     }
 
-    if (paid || paymentId) {
+    if ((paid || paymentId) && paymentId) {
       setWatchPaymentId(paymentId)
-      setBanner(
-        paymentId
-          ? 'Payment detected — waiting for confirmation and automatic USD credit…'
-          : 'Payment received — USD balance updates after confirmation',
-      )
-      toast('Payment flow returned — watching for credit…')
-      void refresh()
-      void refreshPayments().catch(() => undefined)
-      window.history.replaceState({}, '', paymentId ? `/billing?payment=${encodeURIComponent(paymentId)}` : '/billing')
+      setPendingCheckoutUrl(null)
+      setBanner('Confirming PayPal payment and crediting your USD balance…')
+      window.history.replaceState({}, '', '/billing')
+
+      userApi
+        .captureTopup(paymentId, token)
+        .then((res) => {
+          if (res.credited) {
+            setBanner(`Credited +${formatUsdExact(res.amountCents / 100)} USD to your balance.`)
+            toast('Balance credited', 'info')
+            setWatchPaymentId(null)
+            void refresh()
+            void refreshPayments().catch(() => undefined)
+          } else {
+            setBanner('Waiting for PayPal confirmation…')
+          }
+        })
+        .catch((reason) => {
+          const msg = reason instanceof Error ? reason.message : 'Could not capture PayPal payment'
+          setBanner(msg)
+          toast(msg, 'error')
+          setWatchPaymentId(null)
+        })
     }
   }, [refresh, refreshPayments, toast])
 
-  // Poll only while waiting on a specific payment — one status call, not me+payments spam.
   useEffect(() => {
     if (!watchPaymentId) {
       if (pollRef.current) {
@@ -116,19 +147,20 @@ export function Billing() {
       if (inFlight) return
       inFlight = true
       try {
-        void refresh()
         const list = await refreshPayments()
         const row = list.find((payment) => payment.id === watchPaymentId || payment.orderId === watchPaymentId)
         if (!row) return
         if (row.uiStatus === 'credited' || row.creditedAt) {
-          setBanner(`Credited +$${(row.amountUsd ?? row.amountCents / 100).toFixed(2)}`)
+          setBanner(`Credited +${formatUsdExact(row.amountUsd ?? row.amountCents / 100)} USD to your balance.`)
           toast('Balance credited', 'info')
+          setPendingCheckoutUrl(null)
           setWatchPaymentId(null)
           void refresh()
         } else if (row.uiStatus === 'confirming') {
           setBanner('Waiting for PayPal confirmation…')
         } else if (row.uiStatus === 'failed' || row.uiStatus === 'expired') {
           setBanner(row.statusLabel)
+          setPendingCheckoutUrl(null)
           setWatchPaymentId(null)
         }
       } catch {
@@ -138,18 +170,59 @@ export function Billing() {
       }
     }
 
-    void tick()
-    void refresh()
     pollRef.current = setInterval(() => {
       void tick()
-    }, 1_000)
+    }, 2_000)
     return () => {
       if (pollRef.current) clearInterval(pollRef.current)
       pollRef.current = null
     }
   }, [refresh, refreshPayments, toast, watchPaymentId])
 
+  const handlePay = async () => {
+    if (!isAmountValid || submitting || !paypalEnabled) return
+    setSubmitting(true)
+    setPendingCheckoutUrl(null)
+    try {
+      const res = await userApi.createTopup(numAmount)
+      const safeUrl = sanitizePayPalCheckoutUrl(res.invoiceUrl)
+      if (!safeUrl) {
+        throw new Error('Invalid PayPal checkout URL')
+      }
+      setWatchPaymentId(res.paymentId)
+      setPendingCheckoutUrl(safeUrl)
+      setBanner(`PayPal order created for ${formatUsdExact(res.amountCents / 100)}. Complete approval in PayPal.`)
+      void refreshPayments().catch(() => undefined)
+      if (isTopLevelWindow()) {
+        window.location.assign(safeUrl)
+      }
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : 'Could not start PayPal checkout'
+      toast(msg, 'error')
+      setBanner(msg)
+    } finally {
+      setSubmitting(false)
+    }
+  }
 
+  const handleCheckStatus = async () => {
+    if (!watchPaymentId) return
+    try {
+      const res = await userApi.captureTopup(watchPaymentId)
+      if (res.credited) {
+        setBanner(`Credited +${formatUsdExact(res.amountCents / 100)} USD to your balance.`)
+        toast('Balance credited', 'info')
+        setPendingCheckoutUrl(null)
+        setWatchPaymentId(null)
+        void refresh()
+        void refreshPayments().catch(() => undefined)
+      } else {
+        setBanner('Payment has not been approved in PayPal yet.')
+      }
+    } catch (reason) {
+      toast(reason instanceof Error ? reason.message : 'Could not verify payment status', 'error')
+    }
+  }
 
   return (
     <div className="page billing-page">
@@ -163,7 +236,6 @@ export function Billing() {
 
       <div className="billing-layout">
         <section className="card billing-main-card">
-          {/* Futuristic Wallet Status Bar */}
           <div className="topup-wallet-bar">
             <div className="topup-wallet-meta">
               <span className="topup-wallet-tag">
@@ -175,7 +247,6 @@ export function Billing() {
             </div>
           </div>
 
-          {/* Amount Selection */}
           <div className="topup-card-section">
             <div className="section-block-header">
               <h2>Amount (USD)</h2>
@@ -200,7 +271,7 @@ export function Billing() {
 
             {isAmountBelowMin ? (
               <p className="amount-warn-hint" role="alert">
-                ⚠️ Minimum top-up is ${minTopupDollars.toFixed(2)}
+                Minimum top-up is ${minTopupDollars.toFixed(2)}
               </p>
             ) : null}
 
@@ -238,16 +309,13 @@ export function Billing() {
             ) : null}
           </div>
 
-          {/* Payment Method */}
           <div className="topup-card-section">
             <h2>Payment Method</h2>
-            <div className="method-grid">
+            <div className="method-grid" style={{ gridTemplateColumns: '1fr' }}>
               <button
                 type="button"
-                className="method-card"
-                disabled
-                title="PayPal USD checkout is currently being finalized in sandbox testing"
-                style={{ opacity: 0.65, cursor: 'not-allowed' }}
+                className={`method-card ${paypalEnabled ? 'is-active' : ''}`}
+                disabled={!paypalEnabled}
               >
                 <div className="method-info">
                   <span className="rpm-method-title">
@@ -255,18 +323,98 @@ export function Billing() {
                       <rect x="2" y="5" width="20" height="14" rx="2" />
                       <line x1="2" y1="10" x2="22" y2="10" />
                     </svg>
-                    PayPal (USD) · Coming Soon
+                    PayPal (USD){isSandbox ? ' · Sandbox' : ''}
                   </span>
-                  <small>PayPal USD checkout is currently in sandbox setup</small>
+                  <small>
+                    {paypalEnabled
+                      ? 'Instant USD checkout via PayPal balance, debit, or credit card'
+                      : 'PayPal credentials are not configured on this server'}
+                  </small>
                 </div>
+                {paypalEnabled ? <span className="method-active-dot" /> : null}
               </button>
             </div>
           </div>
 
-          <button className="btn btn-primary btn-lg pay-btn" type="button" disabled>
-            PayPal Checkout (Coming Soon)
+          <button
+            className="btn btn-primary btn-lg pay-btn"
+            type="button"
+            disabled={!isAmountValid || submitting || !paypalEnabled}
+            onClick={() => void handlePay()}
+          >
+            {submitting
+              ? 'Creating PayPal Order…'
+              : !paypalEnabled
+                ? 'PayPal Unavailable'
+                : isAmountValid
+                  ? `Pay ${formatUsdExact(numAmount)} with PayPal`
+                  : 'Pay with PayPal'}
           </button>
+
+          {pendingCheckoutUrl ? (
+            <div className="promo-topup-bonus" role="region" aria-label="PayPal checkout link">
+              <div className="promo-bonus-copy" style={{ width: '100%' }}>
+                <span>
+                  <strong>PayPal order ready</strong>: If PayPal did not open automatically, continue using the link below.
+                </span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
+                  <a
+                    href={pendingCheckoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                  >
+                    Open PayPal Checkout
+                  </a>
+                  {watchPaymentId ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => void handleCheckStatus()}
+                    >
+                      Check Payment Status
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
         </section>
+
+        {payments.length > 0 ? (
+          <section className="card billing-history-card" style={{ marginTop: '18px' }}>
+            <h2 style={{ fontSize: '15px', marginBottom: '12px' }}>Recent Top-Ups</h2>
+            <ul className={`billing-payments ${payments.length > 3 ? 'is-scroll' : ''}`}>
+              {payments.map((payment) => {
+                const safeInvoice = sanitizePayPalCheckoutUrl(payment.invoiceUrl)
+                return (
+                  <li key={payment.id} className={`pay-row is-${payment.uiStatus}`}>
+                    <div className="pay-top">
+                      <div className="pay-main">
+                        <strong>{formatUsdExact(payment.amountUsd)} USD</strong>
+                        <span className="pay-status">{payment.statusLabel}</span>
+                      </div>
+                      {payment.canOpenInvoice && safeInvoice ? (
+                        <a
+                          href={safeInvoice}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-secondary btn-sm pay-invoice-btn"
+                        >
+                          Continue PayPal
+                        </a>
+                      ) : null}
+                    </div>
+                    <div className="pay-meta">
+                      <span className="mono-sm">{payment.orderId}</span>
+                      <span>{new Date(payment.createdAt).toLocaleString()}</span>
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        ) : null}
       </div>
     </div>
   )

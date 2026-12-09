@@ -25,75 +25,75 @@ const {
   upstreamFailureMessage,
 } = await import('../server/gateway.ts')
 
-function seedAuditUser() {
+async function seedAuditUser() {
   const at = new Date().toISOString()
-  db.prepare(
+  await db.prepare(
     `INSERT OR REPLACE INTO users (id,name,email,plan,status,balance_cents,balance_tokens,requests,created_at)
      VALUES ('u_audit','Audit','audit@test.invalid','free','active',0,5000,0,?)`,
   ).run(at)
-  db.prepare(
+  await db.prepare(
     `INSERT OR REPLACE INTO api_keys (id,user_id,name,prefix,status,created_at,secret_hash,spent_tokens,spend_limit_tokens,reserved_tokens)
      VALUES ('k_audit','u_audit','K','apx_test','active',?,'hash_audit',0,5000,0)`,
   ).run(at)
 }
 
-test('settleTokens and settleReservation are idempotent and do not double charge or refund', () => {
-  seedAuditUser()
-  const r = tryReserveTokens({ userId: 'u_audit', apiKeyId: 'k_audit', amount: 300 })
+test('settleTokens and settleReservation are idempotent and do not double charge or refund', async () => {
+  await seedAuditUser()
+  const r = await tryReserveTokens({ userId: 'u_audit', apiKeyId: 'k_audit', amount: 300 })
   assert.equal(r.ok, true)
   if (!r.ok) return
 
-  const userBefore = db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
+  const userBefore = await db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
 
   // First settle
-  const s1 = settleTokens(r.reservationId, 100)
+  const s1 = await settleTokens(r.reservationId, 100)
   assert.equal(s1.ok, true)
   assert.equal(s1.charged, 100)
   assert.equal(s1.refunded, 200)
 
-  const userAfterFirst = db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
+  const userAfterFirst = await db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
   assert.equal(userAfterFirst.balance_tokens, userBefore.balance_tokens + 200)
 
   // Second settle call (idempotent)
-  const s2 = settleTokens(r.reservationId, 100)
+  const s2 = await settleTokens(r.reservationId, 100)
   assert.equal(s2.ok, true)
   assert.equal(s2.charged, 100)
   assert.equal(s2.refunded, 200)
 
-  const userAfterSecond = db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
+  const userAfterSecond = await db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
   // Balance must remain unchanged on repeated settle!
   assert.equal(userAfterSecond.balance_tokens, userAfterFirst.balance_tokens)
 })
 
-test('releaseTokens and releaseReservation are idempotent and do not double refund', () => {
-  seedAuditUser()
-  const r = tryReserveTokens({ userId: 'u_audit', apiKeyId: 'k_audit', amount: 250 })
+test('releaseTokens and releaseReservation are idempotent and do not double refund', async () => {
+  await seedAuditUser()
+  const r = await tryReserveTokens({ userId: 'u_audit', apiKeyId: 'k_audit', amount: 250 })
   assert.equal(r.ok, true)
   if (!r.ok) return
 
-  const userBefore = db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
+  const userBefore = await db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
 
   // First release
-  const rel1 = releaseTokens(r.reservationId)
+  const rel1 = await releaseTokens(r.reservationId)
   assert.equal(rel1.ok, true)
   assert.equal(rel1.refunded, 250)
 
-  const userAfterFirst = db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
+  const userAfterFirst = await db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
   assert.equal(userAfterFirst.balance_tokens, userBefore.balance_tokens + 250)
 
   // Second release (idempotent)
-  const rel2 = releaseTokens(r.reservationId)
+  const rel2 = await releaseTokens(r.reservationId)
   assert.equal(rel2.ok, true)
   assert.equal(rel2.refunded, 250)
 
-  const userAfterSecond = db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
+  const userAfterSecond = await db.prepare(`SELECT balance_tokens FROM users WHERE id='u_audit'`).get() as { balance_tokens: number }
   assert.equal(userAfterSecond.balance_tokens, userAfterFirst.balance_tokens)
 })
 
-test('tryReserveTokens releases hold immediately when client aborts via AbortSignal', () => {
-  seedAuditUser()
+test('tryReserveTokens releases hold immediately when client aborts via AbortSignal', async () => {
+  await seedAuditUser()
   const controller = new AbortController()
-  const r = tryReserveTokens({
+  const r = await tryReserveTokens({
     userId: 'u_audit',
     apiKeyId: 'k_audit',
     amount: 400,
@@ -102,16 +102,17 @@ test('tryReserveTokens releases hold immediately when client aborts via AbortSig
   assert.equal(r.ok, true)
   if (!r.ok) return
 
-  const userDuringHold = db.prepare(`SELECT reserved_tokens FROM users WHERE id='u_audit'`).get() as { reserved_tokens: number }
+  const userDuringHold = await db.prepare(`SELECT reserved_tokens FROM users WHERE id='u_audit'`).get() as { reserved_tokens: number }
   assert.equal(userDuringHold.reserved_tokens, 400)
 
   // Simulate client disconnect / abort
   controller.abort()
+  await new Promise((resolve) => setTimeout(resolve, 25))
 
-  const userAfterAbort = db.prepare(`SELECT reserved_tokens FROM users WHERE id='u_audit'`).get() as { reserved_tokens: number }
+  const userAfterAbort = await db.prepare(`SELECT reserved_tokens FROM users WHERE id='u_audit'`).get() as { reserved_tokens: number }
   assert.equal(userAfterAbort.reserved_tokens, 0)
 
-  const resRow = db.prepare(`SELECT status FROM token_reservations WHERE id=?`).get(r.reservationId) as { status: string }
+  const resRow = await db.prepare(`SELECT status FROM token_reservations WHERE id=?`).get(r.reservationId) as { status: string }
   assert.equal(resRow.status, 'released')
 })
 

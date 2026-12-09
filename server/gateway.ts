@@ -95,9 +95,9 @@ function isGatewayUpstream(value: string): value is 'apinex' {
   return value === 'apinex'
 }
 
-function baseUrlsForUpstream(provider: GatewayUpstream) {
-  if (provider === 'apinex') return [getApinexBaseUrl()]
-  return [getApinexBaseUrl()]
+async function baseUrlsForUpstream(provider: GatewayUpstream) {
+  if (provider === 'apinex') return [await getApinexBaseUrl()]
+  return [await getApinexBaseUrl()]
 }
 
 /**
@@ -111,10 +111,10 @@ export const MODEL_UPSTREAM_FALLBACKS: Record<
   ReadonlyArray<{ provider: GatewayUpstream; upstreamModelId: string }>
 > = {}
 
-export function upstreamFallbacksFor(...modelIds: Array<string | null | undefined>) {
+export async function upstreamFallbacksFor(...modelIds: Array<string | null | undefined>) {
   for (const rawId of modelIds) {
     if (!rawId) continue
-    const model = resolveModel(rawId)
+    const model = await resolveModel(rawId)
     const resolvedId = model?.id ?? rawId.trim().toLowerCase()
 
     const candidates = [resolvedId, rawId.trim().toLowerCase()]
@@ -122,12 +122,12 @@ export function upstreamFallbacksFor(...modelIds: Array<string | null | undefine
     if (resolvedId.includes('/')) candidates.push(resolvedId.replace(/\//g, '-'))
 
     for (const key of candidates) {
-      const routes = db.prepare(`
+      const routes = (await db.prepare(`
         SELECT upstream_provider, upstream_id
         FROM model_upstream_routes
         WHERE lower(model_id) = lower(?) AND position > 1
         ORDER BY position ASC
-      `).all(key) as Array<{ upstream_provider: string; upstream_id: string }>
+      `).all(key)) as Array<{ upstream_provider: string; upstream_id: string }>
       if (routes.length > 0) {
         const valid = routes
           .filter((route): route is { upstream_provider: 'apinex'; upstream_id: string } => isGatewayUpstream(route.upstream_provider))
@@ -242,35 +242,33 @@ function touchApiKeyLastUsed(keyId: string) {
       if (now - v > KEY_USED_THROTTLE_MS * 2) apiKeyLastUsedThrottle.delete(k)
     }
   }
-  try {
-    db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), keyId)
-  } catch {
+  void Promise.resolve(db.prepare('UPDATE api_keys SET last_used_at = ? WHERE id = ?').run(nowIso(), keyId)).catch(() => {
     /* ignore */
-  }
+  })
 }
 
-function authenticateApiKey(request: FastifyRequest): AuthResult {
+async function authenticateApiKey(request: FastifyRequest): Promise<AuthResult> {
   const secret = extractApiSecret(request)
   if (!secret) return { error: 'Missing API key (Bearer or x-api-key)', status: 401 }
 
-  const key = db
+  const key = (await db
     .prepare(
       `SELECT id, user_id, spend_limit_tokens, spent_tokens,
               COALESCE(reserved_tokens, 0) AS reserved_tokens, status
        FROM api_keys WHERE secret_hash = ?`,
     )
-    .get(hashApiKey(secret)) as ApiKeyAuth | undefined
+    .get(hashApiKey(secret))) as ApiKeyAuth | undefined
 
   if (!key || key.status !== 'active') {
     return { error: 'Invalid API key', status: 401 }
   }
 
-  const user = db
+  const user = (await db
     .prepare(
       `SELECT id, balance_tokens, COALESCE(reserved_tokens, 0) AS reserved_tokens, status, requests
        FROM users WHERE id = ?`,
     )
-    .get(key.user_id) as UserRow | undefined
+    .get(key.user_id)) as UserRow | undefined
 
   if (!user || user.status === 'suspended' || user.status === 'pending' || user.status !== 'active') {
     if (user?.status === 'pending') {
@@ -279,43 +277,42 @@ function authenticateApiKey(request: FastifyRequest): AuthResult {
     return { error: 'Account suspended or missing', status: 403 }
   }
 
-  touchUserLastSeen(user.id)
+  void touchUserLastSeen(user.id)
   touchApiKeyLastUsed(key.id)
 
   return { key, user }
 }
 
-function resolveModel(publicId: string) {
-  const stmt = db
-    .prepare(
-      `SELECT id,
-              COALESCE((SELECT upstream_id FROM model_upstream_routes r WHERE r.model_id = model_catalog.id AND r.position = 1), upstream_id) AS upstream_id,
-              COALESCE((SELECT upstream_provider FROM model_upstream_routes r WHERE r.model_id = model_catalog.id AND r.position = 1), upstream_provider, 'apinex') AS upstream_provider,
-              provider, name, COALESCE(token_weight, 1) AS token_weight,
-              COALESCE(input_price_micros, 0) AS input_price_micros,
-              COALESCE(output_price_micros, 0) AS output_price_micros,
-              status
-       FROM model_catalog WHERE id = ?`,
-    )
+async function resolveModel(publicId: string) {
+  const stmt = db.prepare(
+    `SELECT id,
+            COALESCE((SELECT upstream_id FROM model_upstream_routes r WHERE r.model_id = model_catalog.id AND r.position = 1), upstream_id) AS upstream_id,
+            COALESCE((SELECT upstream_provider FROM model_upstream_routes r WHERE r.model_id = model_catalog.id AND r.position = 1), upstream_provider, 'apinex') AS upstream_provider,
+            provider, name, COALESCE(token_weight, 1) AS token_weight,
+            COALESCE(input_price_micros, 0) AS input_price_micros,
+            COALESCE(output_price_micros, 0) AS output_price_micros,
+            status
+     FROM model_catalog WHERE id = ?`,
+  )
 
-  let row = stmt.get(publicId) as ModelRow | undefined
+  let row = (await stmt.get(publicId)) as ModelRow | undefined
   if (row) return row
 
   if (publicId.endsWith('-free')) {
     const candidate = 'free/' + publicId.slice(0, -5)
-    row = stmt.get(candidate) as ModelRow | undefined
+    row = (await stmt.get(candidate)) as ModelRow | undefined
     if (row) return row
   } else if (publicId.startsWith('free-')) {
     const candidate = 'free/' + publicId.slice(5)
-    row = stmt.get(candidate) as ModelRow | undefined
+    row = (await stmt.get(candidate)) as ModelRow | undefined
     if (row) return row
   }
 
   if (publicId.includes('/')) {
-    row = stmt.get(publicId.replace('/', '-')) as ModelRow | undefined
+    row = (await stmt.get(publicId.replace('/', '-'))) as ModelRow | undefined
     if (row) return row
   } else if (publicId.includes('-')) {
-    row = stmt.get(publicId.replace('-', '/')) as ModelRow | undefined
+    row = (await stmt.get(publicId.replace('-', '/'))) as ModelRow | undefined
     if (row) return row
   }
 
@@ -415,7 +412,7 @@ export function publicUsage(
   return next
 }
 
-function recordUsage(input: {
+async function recordUsage(input: {
   userId: string
   apiKeyId: string
   modelId: string
@@ -436,7 +433,7 @@ function recordUsage(input: {
   reservationId?: string | null
 }) {
   if (input.status === 'ok') {
-    input.costTokens = applySettledPromoCost(
+    input.costTokens = await applySettledPromoCost(
       input.userId,
       input.modelId,
       input.costTokens,
@@ -446,7 +443,7 @@ function recordUsage(input: {
 
   const createdAt = nowIso()
   const usageId = id('usage')
-  db.prepare(
+  await db.prepare(
     `INSERT INTO usage_events
       (id, user_id, api_key_id, model_id, provider, input_tokens, output_tokens, cost_cents, cost_tokens, allowance_weight, latency_ms, status, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
@@ -465,22 +462,24 @@ function recordUsage(input: {
     createdAt,
   )
 
-  db.prepare(`UPDATE users SET requests = requests + 1, last_seen_at = ? WHERE id = ?`).run(
+  await db.prepare(`UPDATE users SET requests = requests + 1, last_seen_at = ? WHERE id = ?`).run(
     createdAt,
     input.userId,
   )
-  db.prepare(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`).run(createdAt, input.apiKeyId)
+  await db.prepare(`UPDATE api_keys SET last_used_at = ? WHERE id = ?`).run(createdAt, input.apiKeyId)
+
+  const freeMetered = await isFreeMeteredModel(input.modelId)
 
   // Zero-cost models never touch the balance, so they are metered against the
   // daily free allowance / active subscription instead. Resolved here (one PK
   // lookup) so every call site stays uniform.
-  if (input.status === 'ok' && isFreeMeteredModel(input.modelId) && !input.reservationId) {
+  if (input.status === 'ok' && freeMetered && !input.reservationId) {
     const weight = typeof input.allowanceWeight === 'number' && input.allowanceWeight > 0 ? input.allowanceWeight : 1
     const metered = chargeTokens(input.inputTokens, input.outputTokens, weight)
-    if (metered > 0) consumeFreeTierTokens(input.userId, metered)
+    if (metered > 0) await consumeFreeTierTokens(input.userId, metered)
   }
 
-  logUserActivity({
+  await logUserActivity({
     action: 'api.request',
     userId: input.userId,
     target: input.modelId,
@@ -500,22 +499,22 @@ function recordUsage(input: {
   if (input.reservationId) {
     if (input.status === 'ok' || (input.clientDisconnected && input.costTokens > 0)) {
       const weight = typeof input.allowanceWeight === 'number' && input.allowanceWeight > 0 ? input.allowanceWeight : 1
-      const charge = isFreeMeteredModel(input.modelId)
+      const charge = freeMetered
         ? chargeTokens(input.inputTokens, input.outputTokens, weight)
         : Math.max(0, input.costTokens)
-      settleReservation(input.reservationId, charge)
+      await settleReservation(input.reservationId, charge)
       // Hold already debited spendable balance; check after settle/refund.
       maybeNotifyUserLowBalance(input.userId)
     } else {
-      releaseReservation(input.reservationId)
+      await releaseReservation(input.reservationId)
     }
     return
   }
 
   // Legacy path (no reservation) — keep clamp for safety.
   if ((input.status === 'ok' || input.clientDisconnected) && input.costTokens > 0) {
-    debitApiTokens(input.userId, input.costTokens)
-    db.prepare(`UPDATE api_keys SET spent_tokens = spent_tokens + ? WHERE id = ?`).run(
+    await debitApiTokens(input.userId, input.costTokens)
+    await db.prepare(`UPDATE api_keys SET spent_tokens = spent_tokens + ? WHERE id = ?`).run(
       input.costTokens,
       input.apiKeyId,
     )
@@ -528,8 +527,8 @@ function freeAllowanceWeight(_userId: string, model: ModelRow) {
   return Number(model.token_weight) > 0 ? Number(model.token_weight) : 1
 }
 
-function isFreeMeteredModel(modelId: string) {
-  const model = resolveModel(modelId)
+async function isFreeMeteredModel(modelId: string) {
+  const model = await resolveModel(modelId)
   if (model) {
     return model.provider.trim().toLowerCase() === 'free'
   }
@@ -659,8 +658,8 @@ export function rotateProviderTargets(
   return [...targets.slice(start), ...targets.slice(0, start)]
 }
 
-function selectProviderTargets(provider: GatewayUpstream) {
-  return rotateProviderTargets(provider, pickProviderSecretTargets(provider as UpstreamProvider))
+async function selectProviderTargets(provider: GatewayUpstream) {
+  return rotateProviderTargets(provider, await pickProviderSecretTargets(provider as UpstreamProvider))
 }
 
 const LANGUAGE_AND_TOOLS_POLICY =
@@ -1753,7 +1752,7 @@ function isUpstreamTransient(status: number, message: string) {
   )
 }
 
-function enforceGatewayRateLimit(
+async function enforceGatewayRateLimit(
   request: FastifyRequest,
   reply: FastifyReply,
   auth: AuthOk,
@@ -1762,7 +1761,7 @@ function enforceGatewayRateLimit(
 ) {
   // Model RPM is per account. Extra keys and egress IPs do not multiply it.
   // Every catalog model uses the account's purchased RPM plan (free by default).
-  const accountRpm = getAccountRpm(auth.user.id)
+  const accountRpm = await getAccountRpm(auth.user.id)
   const tierRpm = accountRpm.rpm
   const isPaid = Boolean(opts.isPaidModel)
   const accountLimit = opts.scope === 'v1'
@@ -1809,7 +1808,9 @@ async function proxyModelRequest(input: {
       ? sendAnthropicError(reply, status, message, type)
       : sendOpenAiError(reply, status, message, type)
 
-  const auth = playground ? playgroundSessionUser(request) ?? { error: 'Sign in required', status: 401 } : authenticateApiKey(request)
+  const auth = playground
+    ? (await playgroundSessionUser(request)) ?? { error: 'Sign in required', status: 401 }
+    : await authenticateApiKey(request)
   if (isAuthFailure(auth)) {
         return sendError(
       auth.status,
@@ -1838,7 +1839,7 @@ async function proxyModelRequest(input: {
     return sendError(400, 'input is required', 'invalid_request_error')
   }
 
-  const model = resolveModel(publicModelId)
+  const model = await resolveModel(publicModelId)
   if (!model || model.status !== 'active') {
         return sendError(404, `Model '${publicModelId}' not found`, 'not_found_error')
   }
@@ -1848,7 +1849,7 @@ async function proxyModelRequest(input: {
   }
 
   const freeModel = model.provider.trim().toLowerCase() === 'free'
-  const limited = enforceGatewayRateLimit(request, reply, auth, sendError, {
+  const limited = await enforceGatewayRateLimit(request, reply, auth, sendError, {
     keyLimit: RL.gatewayKey.limit,
     keyWindowMs: RL.gatewayKey.windowMs,
     scope: 'v1',
@@ -1871,7 +1872,7 @@ async function proxyModelRequest(input: {
 
   // Free models are metered by daily allowance / subscription, not by balance.
   if (freeModel) {
-    const access = getFreeTierAccess(auth.user.id)
+    const access = await getFreeTierAccess(auth.user.id)
     if (!access.allowed) {
       const message = freeTierExhaustedMessage(access)
             if (path === 'messages') {
@@ -1898,7 +1899,7 @@ async function proxyModelRequest(input: {
   const configuredUpstream: GatewayUpstream = isGatewayUpstream(model.upstream_provider)
     ? model.upstream_provider
     : 'apinex'
-  const fallbacks = upstreamFallbacksFor(publicModelId, model.id)
+  const fallbacks = await upstreamFallbacksFor(publicModelId, model.id)
 
   const stream = Boolean(body.stream)
   const freeTier = isFreeTierModelId(publicModelId) || isFreeTierModelId(model.id)
@@ -1914,14 +1915,14 @@ async function proxyModelRequest(input: {
     attempts: Array<{ secret: string; proxyIndex: number | null; baseUrl: string }>
   }
 
-  const buildStage = (
+  const buildStage = async (
     provider: GatewayUpstream,
     stageModelId: string,
     retryPasses: number,
-  ): UpstreamStage | null => {
-    const targets = selectProviderTargets(provider)
+  ): Promise<UpstreamStage | null> => {
+    const targets = await selectProviderTargets(provider)
     if (targets.length === 0) return null
-    const baseUrls = baseUrlsForUpstream(provider)
+    const baseUrls = await baseUrlsForUpstream(provider)
     // keeps a Codex-style caller on its free primary instead of failing every
     // request into a paid fallback.
     const emulateResponses = path === 'responses' && !upstreamSupportsResponses(provider)
@@ -1955,7 +1956,7 @@ async function proxyModelRequest(input: {
   // With a fallback chain the primary upstream gets a single pass per key so a
   // rate-limited provider hands over quickly instead of stalling the caller.
   const primaryPasses = fallbacks.length > 0 ? 1 : 3
-  const primary = buildStage(configuredUpstream, upstreamModelId, primaryPasses)
+  const primary = await buildStage(configuredUpstream, upstreamModelId, primaryPasses)
   if (primary) stages.push(primary)
   for (const fallback of fallbacks) {
     // Same-provider fallbacks still build a stage: a different upstream model id
@@ -1963,7 +1964,7 @@ async function proxyModelRequest(input: {
     // out on the pool, but AGY-* sibling answers). Only skip an exact duplicate
     // of the primary stage (same provider AND same upstream model).
     if (fallback.provider === configuredUpstream && fallback.upstreamModelId === upstreamModelId) continue
-    const stage = buildStage(fallback.provider, fallback.upstreamModelId, 2)
+    const stage = await buildStage(fallback.provider, fallback.upstreamModelId, 2)
     if (stage) stages.push(stage)
   }
 
@@ -1975,7 +1976,7 @@ async function proxyModelRequest(input: {
   if (!freeModel && !modelHasPrice(rates)) {
     return sendError(503, 'This model has no price configured yet', 'api_error')
   }
-  const promoPlan = promoBillingPlan(auth.user.id, model.id, rates.inputDollarsPer1M, rates.outputDollarsPer1M)
+  const promoPlan = await promoBillingPlan(auth.user.id, model.id, rates.inputDollarsPer1M, rates.outputDollarsPer1M)
   if ('block' in promoPlan && promoPlan.block) {
     return sendError(409, promoPlan.block, 'promo_event')
   }
@@ -2006,7 +2007,7 @@ async function proxyModelRequest(input: {
   request.raw.on('close', onClientClose)
   reply.raw.on('close', onClientClose)
 
-  const reservation = tryReserveTokens({
+  const reservation = await tryReserveTokens({
     userId: auth.user.id,
     apiKeyId: auth.key.id,
     amount: freeModel
@@ -2033,7 +2034,7 @@ async function proxyModelRequest(input: {
     // Fairness dispatch: when the queue is active (upstream saturation),
     // subscribers and paid requests skip ahead of free users. Once the slot is granted, the request
     // owns it until completion — a queued request is never preempted.
-    const accountRpm = getAccountRpm(auth.user.id)
+    const accountRpm = await getAccountRpm(auth.user.id)
     let dispatch: { waited: boolean; timedOut: boolean }
     try {
       dispatch = await acquireDispatchSlot(auth.user.id, {
@@ -2051,7 +2052,7 @@ async function proxyModelRequest(input: {
       throw err
     }
     if (dispatch.timedOut) {
-      releaseReservation(reservation.reservationId)
+      await releaseReservation(reservation.reservationId)
       reservationSettled = true
       const retryAfterSec = 5
       setRateLimitHeaders(reply, { limit: 0, remaining: 0, resetAt: Date.now() + retryAfterSec * 1000, retryAfterSec })
@@ -2148,7 +2149,7 @@ async function proxyModelRequest(input: {
             }
 
             if (upstream.status === 401 || upstream.status === 402 || upstream.status === 403) {
-              markProviderSecretFailed(providerSecret, lastError, upstream.status)
+              await markProviderSecretFailed(providerSecret, lastError, upstream.status)
               // Do not retry another endpoint with a permanently failed key.
               while (attempt < maxAttempts && attemptPlan[attempt].secret === providerSecret) attempt += 1
             }
@@ -2186,7 +2187,7 @@ async function proxyModelRequest(input: {
             // longer serves) still fails over when another upstream is configured.
             if (!isClientInvalidParamError && advanceToNextStage()) continue
 
-            recordUsage({
+            await recordUsage({
               userId: auth.user.id,
               apiKeyId: auth.key.id,
               modelId: model.id,
@@ -2300,7 +2301,7 @@ async function proxyModelRequest(input: {
             freeModel,
           })
 
-          recordUsage({
+          await recordUsage({
             userId: auth.user.id,
             apiKeyId: auth.key.id,
             allowanceWeight: freeModel ? freeAllowanceWeight(auth.user.id, model) : 0,
@@ -2383,7 +2384,7 @@ async function proxyModelRequest(input: {
         }
       }
 
-      recordUsage({
+      await recordUsage({
         userId: auth.user.id,
         apiKeyId: auth.key.id,
         modelId: model.id,
@@ -2422,7 +2423,7 @@ async function proxyModelRequest(input: {
     }
     if (!reservationSettled) {
       try {
-        releaseReservation(reservation.reservationId)
+        await releaseReservation(reservation.reservationId)
       } catch {
         /* ignore */
       }
@@ -2436,9 +2437,11 @@ function roundUsdFromTokens(tokens: number) {
 }
 
 /** Prepaid USD wallet, in-flight holds, and calling API key spend limits. */
-function balancePayload(auth: AuthOk) {
-  const walletReserved = getOpenReservedTokensForUser(auth.user.id)
-  const keyReserved = getOpenReservedTokensForKey(auth.key.id)
+async function balancePayload(auth: AuthOk) {
+  const [walletReserved, keyReserved] = await Promise.all([
+    getOpenReservedTokensForUser(auth.user.id),
+    getOpenReservedTokensForKey(auth.key.id),
+  ])
   const spendLimit = auth.key.spend_limit_tokens
   const spent = Math.max(0, auth.key.spent_tokens)
   const remainingTokens =
@@ -2460,8 +2463,8 @@ function balancePayload(auth: AuthOk) {
 }
 
 /** Active subscription or daily free-model token allowance for the calling account. */
-function subscriptionPayload(auth: AuthOk) {
-  const access = getFreeTierAccess(auth.user.id)
+async function subscriptionPayload(auth: AuthOk) {
+  const access = await getFreeTierAccess(auth.user.id)
   const plan = access.planKey
   const normalizedPlan =
     plan === 'day1'
@@ -2490,8 +2493,8 @@ function subscriptionPayload(auth: AuthOk) {
 }
 
 /** Active requests-per-minute (RPM) rate limit and plan for the calling account. */
-function rpmPayload(auth: AuthOk) {
-  const rpmInfo = getAccountRpm(auth.user.id)
+async function rpmPayload(auth: AuthOk) {
+  const rpmInfo = await getAccountRpm(auth.user.id)
   return {
     object: 'rpm',
     rpm: rpmInfo.rpm,
@@ -2504,28 +2507,28 @@ function rpmPayload(auth: AuthOk) {
 
 export async function registerGatewayRoutes(app: FastifyInstance) {
   app.get('/v1/balance', async (request, reply) => {
-    const auth = authenticateApiKey(request)
+    const auth = await authenticateApiKey(request)
     if (isAuthFailure(auth)) return sendOpenAiError(reply, auth.status, auth.error, 'authentication_error')
     return balancePayload(auth)
   })
 
   app.get('/v1/subscription', async (request, reply) => {
-    const auth = authenticateApiKey(request)
+    const auth = await authenticateApiKey(request)
     if (isAuthFailure(auth)) return sendOpenAiError(reply, auth.status, auth.error, 'authentication_error')
     return subscriptionPayload(auth)
   })
 
   app.get('/v1/rpm', async (request, reply) => {
-    const auth = authenticateApiKey(request)
+    const auth = await authenticateApiKey(request)
     if (isAuthFailure(auth)) return sendOpenAiError(reply, auth.status, auth.error, 'authentication_error')
     return rpmPayload(auth)
   })
 
   app.get('/v1/models', async (request, reply) => {
-    const auth = authenticateApiKey(request)
+    const auth = await authenticateApiKey(request)
     if (isAuthFailure(auth)) return sendOpenAiError(reply, auth.status, auth.error, 'authentication_error')
 
-    const limited = enforceGatewayRateLimit(
+    const limited = await enforceGatewayRateLimit(
       request,
       reply,
       auth,
@@ -2538,11 +2541,11 @@ export async function registerGatewayRoutes(app: FastifyInstance) {
     )
     if (limited) return limited
 
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT id, name, created_at FROM model_catalog WHERE status = 'active' ORDER BY provider, name`,
       )
-      .all() as Array<{ id: string; name: string; created_at: string }>
+      .all()) as Array<{ id: string; name: string; created_at: string }>
 
     return {
       object: 'list',
@@ -2682,8 +2685,8 @@ const BUILTIN_DECISION_MODELS: Record<
   },
 }
 
-function resolveDecisionModel(publicId: string): ModelRow | undefined {
-  const catalogModel = resolveModel(publicId)
+async function resolveDecisionModel(publicId: string): Promise<ModelRow | undefined> {
+  const catalogModel = await resolveModel(publicId)
   if (catalogModel && catalogModel.status === 'active') {
     return catalogModel
   }
@@ -2932,8 +2935,8 @@ async function proxyDecisionRequest(input: {
     sendOpenAiError(reply, status, message, type)
 
   const auth = playground
-    ? playgroundSessionUser(request) ?? { error: 'Sign in required', status: 401 }
-    : authenticateApiKey(request)
+    ? (await playgroundSessionUser(request)) ?? { error: 'Sign in required', status: 401 }
+    : await authenticateApiKey(request)
   if (isAuthFailure(auth)) {
     return sendError(
       auth.status,
@@ -2951,7 +2954,7 @@ async function proxyDecisionRequest(input: {
     return sendError(400, 'model is required', 'invalid_request_error')
   }
 
-  const model = resolveDecisionModel(publicModelId)
+  const model = await resolveDecisionModel(publicModelId)
   if (!model || model.status !== 'active') {
     return sendError(404, `Model '${publicModelId}' not found`, 'not_found_error')
   }
@@ -2977,7 +2980,7 @@ async function proxyDecisionRequest(input: {
   if (inputLimitError) return sendError(400, inputLimitError, 'invalid_request_error')
 
   const freeModel = model.provider.trim().toLowerCase() === 'free' || model.id.startsWith('free/')
-  const limited = enforceGatewayRateLimit(request, reply, auth, sendError, {
+  const limited = await enforceGatewayRateLimit(request, reply, auth, sendError, {
     keyLimit: RL.gatewayKey.limit,
     keyWindowMs: RL.gatewayKey.windowMs,
     scope: 'v1',
@@ -2986,7 +2989,7 @@ async function proxyDecisionRequest(input: {
   if (limited) return limited
 
   if (freeModel) {
-    const access = getFreeTierAccess(auth.user.id)
+    const access = await getFreeTierAccess(auth.user.id)
     if (!access.allowed) {
       return sendError(402, freeTierExhaustedMessage(access), 'billing_error')
     }
@@ -3002,7 +3005,7 @@ async function proxyDecisionRequest(input: {
     }
   }
 
-  const targets = selectProviderTargets('apinex')
+  const targets = await selectProviderTargets('apinex')
   if (targets.length === 0) {
     return sendError(503, 'Service temporarily unavailable', 'api_error')
   }
@@ -3017,7 +3020,7 @@ async function proxyDecisionRequest(input: {
     return sendError(503, 'This model has no price configured yet', 'api_error')
   }
 
-  const promoPlan = promoBillingPlan(auth.user.id, model.id, rates.inputDollarsPer1M, rates.outputDollarsPer1M)
+  const promoPlan = await promoBillingPlan(auth.user.id, model.id, rates.inputDollarsPer1M, rates.outputDollarsPer1M)
   if ('block' in promoPlan && promoPlan.block) {
     return sendError(409, promoPlan.block, 'promo_event')
   }
@@ -3048,7 +3051,7 @@ async function proxyDecisionRequest(input: {
   request.raw.on('close', onClientClose)
   reply.raw.on('close', onClientClose)
 
-  const reservation = tryReserveTokens({
+  const reservation = await tryReserveTokens({
     userId: auth.user.id,
     apiKeyId: auth.key.id,
     amount: freeModel
@@ -3079,13 +3082,13 @@ async function proxyDecisionRequest(input: {
     if (dispatch.timedOut) {
       request.raw.off('close', onClientClose)
       reply.raw.off('close', onClientClose)
-      releaseReservation(reservation.reservationId)
+      await releaseReservation(reservation.reservationId)
       return sendError(429, 'Model is busy. Please slow down and retry in a moment.', 'rate_limit_error')
     }
     slotAcquired = true
 
     const payload = buildDecisionPayload(body, upstreamModelId)
-    const baseUrls = baseUrlsForUpstream('apinex')
+    const baseUrls = await baseUrlsForUpstream('apinex')
     let lastStatus = 502
     let lastError = 'Upstream decision request failed'
 
@@ -3110,7 +3113,7 @@ async function proxyDecisionRequest(input: {
           lastStatus = upstream.status
           lastError = extractErrorMessage(errorBody, upstream.status)
           if (upstream.status === 401 || upstream.status === 402 || upstream.status === 403) {
-            markProviderSecretFailed(target.secret, lastError, upstream.status)
+            await markProviderSecretFailed(target.secret, lastError, upstream.status)
             continue
           }
           if (isUpstreamTransient(upstream.status, lastError) && i < targets.length - 1) {
@@ -3130,7 +3133,7 @@ async function proxyDecisionRequest(input: {
           freeModel,
         })
 
-        recordUsage({
+        await recordUsage({
           userId: auth.user.id,
           apiKeyId: auth.key.id,
           allowanceWeight: freeModel ? 1 : 0,
@@ -3173,7 +3176,7 @@ async function proxyDecisionRequest(input: {
       }
     }
 
-    recordUsage({
+    await recordUsage({
       userId: auth.user.id,
       apiKeyId: auth.key.id,
       modelId: model.id,
@@ -3200,7 +3203,7 @@ async function proxyDecisionRequest(input: {
     reply.raw.off('close', onClientClose)
     if (!reservationSettled) {
       try {
-        releaseReservation(reservation.reservationId)
+        await releaseReservation(reservation.reservationId)
       } catch {
         /* ignore */
       }
@@ -3276,7 +3279,7 @@ async function pipeStreamingCompletion(input: {
   const reader = existingReader ?? upstream.body?.getReader()
   if (!reader) {
     reply.raw.end()
-    recordUsage({ userId: auth.user.id, apiKeyId: auth.key.id, modelId: model.id, provider: model.provider, inputTokens: 0, outputTokens: 0, costTokens: 0, latencyMs: Date.now() - started, status: 'error', reservationId })
+    await recordUsage({ userId: auth.user.id, apiKeyId: auth.key.id, modelId: model.id, provider: model.provider, inputTokens: 0, outputTokens: 0, costTokens: 0, latencyMs: Date.now() - started, status: 'error', reservationId })
     return
   }
 
@@ -3600,7 +3603,7 @@ async function pipeStreamingCompletion(input: {
         freeModel: model.provider.trim().toLowerCase() === 'free',
       })
       const free = model.provider.trim().toLowerCase() === 'free'
-      recordUsage({
+      await recordUsage({
         userId: auth.user.id,
         apiKeyId: auth.key.id,
         modelId: model.id,
@@ -3616,7 +3619,7 @@ async function pipeStreamingCompletion(input: {
       })
       return
     }
-    recordUsage({ userId: auth.user.id, apiKeyId: auth.key.id, modelId: model.id, provider: model.provider, inputTokens: 0, outputTokens: 0, costTokens: 0, latencyMs: Date.now() - started, status: 'error', clientDisconnected: false, reservationId })
+    await recordUsage({ userId: auth.user.id, apiKeyId: auth.key.id, modelId: model.id, provider: model.provider, inputTokens: 0, outputTokens: 0, costTokens: 0, latencyMs: Date.now() - started, status: 'error', clientDisconnected: false, reservationId })
     // A cancelled request is normal IDE behaviour, not an incident.
     return
   } finally {
@@ -3640,7 +3643,7 @@ async function pipeStreamingCompletion(input: {
     freeModel: model.provider.trim().toLowerCase() === 'free',
   })
   const free = model.provider.trim().toLowerCase() === 'free'
-  recordUsage({
+  await recordUsage({
     userId: auth.user.id,
     apiKeyId: auth.key.id,
     modelId: model.id,

@@ -14,34 +14,30 @@ test('atomic free quota reservation blocks concurrent race condition overrun (H-
   const now = nowIso()
 
   // 1. Create a test user with a 10,000 free-tier daily limit
-  db.prepare(`
+  await db.prepare(`
     INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
     VALUES (?, 'Race Tester', ?, 'free', 'active', 0, 0, 0, ?)
   `).run(userId, `${userId}@example.invalid`, now)
 
   // Explicitly configure 10,000 daily free tokens
-  setSetting('subscription_settings', JSON.stringify({
+  await setSetting('subscription_settings', JSON.stringify({
     freeDailyTokens: 10_000,
     plans: [],
   }))
 
-  resetFreeTierDailyUsage(userId)
+  await resetFreeTierDailyUsage(userId)
 
-  const initialAccess = getFreeTierAccess(userId)
+  const initialAccess = await getFreeTierAccess(userId)
   assert.equal(initialAccess.limit, 10_000)
   assert.equal(initialAccess.remaining, 10_000)
 
   // 2. Simulate 200 concurrent requests (the exact scenario reported in H-04)
-  // Each asking to reserve 2,400 tokens: total attempted 200 * 2,400 = 480,000 tokens!
-  // In the researcher's unpatched run, 200 requests consumed 453,600 tokens against a 10,000 allowance.
-  // With atomic quota reservation, exactly 4 requests fit (4 * 2400 = 9600 <= 10000).
-  // The remaining 196 requests MUST be rejected immediately!
   const concurrentCount = 200
   const requestTokens = 2_400
 
   const results = await Promise.all(
     Array.from({ length: concurrentCount }, async () => {
-      return tryReserveFreeTierTokens(userId, requestTokens)
+      return await tryReserveFreeTierTokens(userId, requestTokens)
     }),
   )
 
@@ -58,7 +54,7 @@ test('atomic free quota reservation blocks concurrent race condition overrun (H-
   }
 
   // Check state: 9,600 reserved, 0 used, remaining 400
-  const midAccess = getFreeTierAccess(userId)
+  const midAccess = await getFreeTierAccess(userId)
   assert.equal(midAccess.used, 0)
   assert.equal(midAccess.remaining, 400)
   assert.equal(midAccess.allowed, true) // 400 remaining > 0
@@ -66,7 +62,7 @@ test('atomic free quota reservation blocks concurrent race condition overrun (H-
   // 3. Settle the 4 successful requests with actual usage of 1,000 tokens each
   for (const p of passed) {
     if (p.ok) {
-      settleFreeTierReservation({
+      await settleFreeTierReservation({
         userId,
         holdType: p.holdType,
         targetId: p.targetId,
@@ -78,22 +74,22 @@ test('atomic free quota reservation blocks concurrent race condition overrun (H-
   }
 
   // Now: 4,000 used, 0 reserved, remaining 6,000
-  const finalAccess = getFreeTierAccess(userId)
+  const finalAccess = await getFreeTierAccess(userId)
   assert.equal(finalAccess.used, 4_000)
   assert.equal(finalAccess.remaining, 6_000)
   assert.equal(finalAccess.allowed, true)
 
   // 4. Try reserving 7,000 tokens: must fail because only 6,000 remaining
-  const failResult = tryReserveFreeTierTokens(userId, 7_000)
+  const failResult = await tryReserveFreeTierTokens(userId, 7_000)
   assert.equal(failResult.ok, false)
 
   // 5. Try reserving 5,000 tokens: succeeds
-  const okResult = tryReserveFreeTierTokens(userId, 5_000)
+  const okResult = await tryReserveFreeTierTokens(userId, 5_000)
   assert.equal(okResult.ok, true)
 
   // Release the 5,000 hold: returns remaining back to 6,000
   if (okResult.ok) {
-    releaseFreeTierReservation({
+    await releaseFreeTierReservation({
       userId,
       holdType: okResult.holdType,
       targetId: okResult.targetId,
@@ -102,6 +98,6 @@ test('atomic free quota reservation blocks concurrent race condition overrun (H-
     })
   }
 
-  const restoredAccess = getFreeTierAccess(userId)
+  const restoredAccess = await getFreeTierAccess(userId)
   assert.equal(restoredAccess.remaining, 6_000)
 })

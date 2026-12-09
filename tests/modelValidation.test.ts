@@ -189,12 +189,12 @@ test('admin model routes enforce validation on model creation and updates', asyn
 
   // Ensure an admin user exists for testing
   const adminId = 'test-admin-model-val'
-  db.prepare(`
+  await db.prepare(`
     INSERT OR IGNORE INTO admin_users (id, email, password_hash, role, created_at)
     VALUES (?, 'admin-model-val@local', 'hash', 'owner', ?)
   `).run(adminId, nowIso())
 
-  const { sessionId } = createAdminSession(adminId)
+  const { sessionId } = await createAdminSession(adminId)
   const cookieHeader = `${ADMIN_SESSION_COOKIE}=${sessionId}`
 
   try {
@@ -234,8 +234,8 @@ test('admin model routes enforce validation on model creation and updates', asyn
 
     // 3. POST /api/admin/models with valid ID, name, and custom tokenWeight -> 200
     const testModelId = 'free/test-validated-model'
-    db.prepare('DELETE FROM model_catalog WHERE id = ?').run(testModelId)
-    db.prepare('DELETE FROM pricing_rules WHERE model_id = ?').run(testModelId)
+    await db.prepare('DELETE FROM model_catalog WHERE id = ?').run(testModelId)
+    await db.prepare('DELETE FROM pricing_rules WHERE model_id = ?').run(testModelId)
 
     const resValid = await app.inject({
       method: 'POST',
@@ -254,7 +254,7 @@ test('admin model routes enforce validation on model creation and updates', asyn
     assert.equal(resValid.statusCode, 200)
     assert.equal(resValid.json().ok, true)
 
-    const createdModel = db.prepare('SELECT token_weight, provider FROM model_catalog WHERE id = ?').get(testModelId) as { token_weight: number; provider: string }
+    const createdModel = await db.prepare('SELECT token_weight, provider FROM model_catalog WHERE id = ?').get(testModelId) as { token_weight: number; provider: string }
     assert.equal(createdModel.token_weight, 3, 'Expected token_weight to be 3')
     assert.equal(createdModel.provider, 'Free')
 
@@ -271,7 +271,7 @@ test('admin model routes enforce validation on model creation and updates', asyn
       },
     })
     assert.equal(resPatchWeight.statusCode, 200)
-    const updatedModel = db.prepare('SELECT token_weight FROM model_catalog WHERE id = ?').get(testModelId) as { token_weight: number }
+    const updatedModel = await db.prepare('SELECT token_weight FROM model_catalog WHERE id = ?').get(testModelId) as { token_weight: number }
     assert.equal(updatedModel.token_weight, 5, 'Expected updated token_weight to be 5')
 
     // 5. PATCH /api/admin/models/* with malicious name -> 400
@@ -320,10 +320,10 @@ test('admin model routes enforce validation on model creation and updates', asyn
     assert.equal(resPatchValid.json().ok, true)
 
     // Clean up
-    db.prepare('DELETE FROM model_catalog WHERE id = ?').run(testModelId)
+    await db.prepare('DELETE FROM model_catalog WHERE id = ?').run(testModelId)
   } finally {
-    db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
-    db.prepare('DELETE FROM admin_users WHERE id = ?').run(adminId)
+    await db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
+    await db.prepare('DELETE FROM admin_users WHERE id = ?').run(adminId)
     await app.close()
   }
 })

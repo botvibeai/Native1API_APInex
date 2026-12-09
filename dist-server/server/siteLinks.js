@@ -5,8 +5,8 @@ const KEYS = {
     x: 'link_x',
     telegramSupport: 'link_telegram_support',
 };
-function stored(kind) {
-    const raw = getSetting(KEYS[kind], '');
+async function stored(kind) {
+    const raw = await getSetting(KEYS[kind], '');
     if (!raw.trim())
         return '';
     try {
@@ -16,18 +16,18 @@ function stored(kind) {
         return '';
     }
 }
-export function getSiteLinks() {
+export async function getSiteLinks() {
     return {
-        telegram: stored('telegram'),
-        x: stored('x'),
-        telegramSupport: stored('telegramSupport'),
+        telegram: await stored('telegram'),
+        x: await stored('x'),
+        telegramSupport: await stored('telegramSupport'),
     };
 }
-export function saveSiteLinks(input) {
+export async function saveSiteLinks(input) {
     for (const kind of Object.keys(KEYS)) {
         if (input[kind] == null)
             continue;
-        setSetting(KEYS[kind], sanitizeSiteLink(kind, input[kind]));
+        await setSetting(KEYS[kind], sanitizeSiteLink(kind, input[kind]));
     }
     return getSiteLinks();
 }

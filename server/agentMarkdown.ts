@@ -111,17 +111,19 @@ type CatalogModelRow = {
   output_price_micros: number
 }
 
-function listActiveModels(): Array<{
-  id: string
-  provider: string
-  name: string
-  contextWindow: string
-  inputDollarsPer1M: number
-  outputDollarsPer1M: number
-  isFree: boolean
-}> {
+async function listActiveModels(): Promise<
+  Array<{
+    id: string
+    provider: string
+    name: string
+    contextWindow: string
+    inputDollarsPer1M: number
+    outputDollarsPer1M: number
+    isFree: boolean
+  }>
+> {
   try {
-    const rows = db
+    const rows = (await db
       .prepare(
         `SELECT id, provider, name, context_window,
                 COALESCE(input_price_micros, 0) AS input_price_micros,
@@ -130,7 +132,7 @@ function listActiveModels(): Array<{
          WHERE status = 'active'
          ORDER BY COALESCE(sort_order, 0) ASC, name ASC`,
       )
-      .all() as CatalogModelRow[]
+      .all()) as CatalogModelRow[]
 
     return rows.map((row) => {
       const provider = normalizeProviderName(row.provider)
@@ -198,11 +200,11 @@ function wrapFrontmatter(
   ].join('\n')
 }
 
-export function renderRouteMarkdown(rawUrl: string): {
+export async function renderRouteMarkdown(rawUrl: string): Promise<{
   markdown: string
   tokens: number
   canonicalUrl: string
-} {
+}> {
   const brand = publicBrand()
   const pathname = normalizePathname(rawUrl)
   const canonicalRoute =
@@ -220,7 +222,7 @@ export function renderRouteMarkdown(rawUrl: string): {
   let body = ''
 
   if (canonicalRoute === '/') {
-    const models = listActiveModels()
+    const models = await listActiveModels()
     const samplePaid = models.filter((m) => !m.isFree).slice(0, 8)
     const sampleFree = models.filter((m) => m.isFree).slice(0, 4)
 
@@ -277,7 +279,7 @@ export function renderRouteMarkdown(rawUrl: string): {
       `- [Agent Discovery Manifest](${siteUrl}/.well-known/ard.json)`,
     ].join('\n')
   } else if (canonicalRoute === '/models') {
-    const models = listActiveModels()
+    const models = await listActiveModels()
     body = [
       `# ${brand.name} Model Catalog`,
       '',
@@ -295,10 +297,12 @@ export function renderRouteMarkdown(rawUrl: string): {
       ),
     ].join('\n')
   } else if (canonicalRoute === '/pricing') {
-    const subs = getSubscriptionSettings()
+    const [subs, models, rpmPlans] = await Promise.all([
+      getSubscriptionSettings(),
+      listActiveModels(),
+      publicRpmPlans(),
+    ])
     const plans = subs.plans.filter((p) => p.enabled)
-    const models = listActiveModels()
-    const rpmPlans = publicRpmPlans()
     body = [
       `# ${brand.name} Pricing & USD Plans`,
       '',
@@ -334,7 +338,7 @@ export function renderRouteMarkdown(rawUrl: string): {
       ),
     ].join('\n')
   } else if (canonicalRoute === '/status') {
-    const uptime = buildModelUptime()
+    const uptime = await buildModelUptime()
     const degraded = uptime.models.some((m) => m.state === 'outage' || m.state === 'partial' || m.state === 'degraded')
     const overallStatus = degraded ? 'degraded' : 'operational'
     body = [
@@ -441,7 +445,7 @@ export function renderRouteMarkdown(rawUrl: string): {
       '- `502 / 503 upstream_error`: Upstream provider transient failure; reserved funds are automatically released.',
     ].join('\n')
   } else if (canonicalRoute === '/docs/models') {
-    const models = listActiveModels()
+    const models = await listActiveModels()
     body = [
       `# Model Discovery & Protocol Routing — ${brand.name}`,
       '',

@@ -26,7 +26,7 @@ export function paymentStatusLabel(raw: string | null | undefined): string {
     case 'pending':
       return 'Pending payment'
     case 'confirming':
-      return 'Waiting blockchain confirmations'
+      return 'Waiting for payment confirmation'
     case 'credited':
       return 'Credited'
     case 'expired':

@@ -10,8 +10,7 @@ import { startModelStatusPoller } from './modelStatusPoller.js'
 
 import { startProviderBalanceSyncJob } from './providerKeys.js'
 import { startPaymentInvoiceExpiryJob } from './paymentExpiry.js'
-import './seed.js'
-import { importCatalogFiles } from './catalogImport.js'
+import { ensureDbBootstrap } from './db.js'
 import { sanitizeErrorMessage } from './upstreamFallback.js'
 import { publicBrand } from '../shared/brand.js'
 import { applySeoToHtml } from './seoHtml.js'
@@ -22,7 +21,22 @@ import {
   renderRouteMarkdown,
 } from './agentMarkdown.js'
 
-importCatalogFiles()
+let appBootstrapPromise: Promise<void> | null = null
+
+async function ensureAppBootstrapped(): Promise<void> {
+  if (appBootstrapPromise) return appBootstrapPromise
+  appBootstrapPromise = (async () => {
+    await ensureDbBootstrap()
+    const { seedDatabase } = await import('./seed.js')
+    await seedDatabase()
+    const { importCatalogFiles } = await import('./catalogImport.js')
+    await importCatalogFiles()
+  })().catch((err) => {
+    appBootstrapPromise = null
+    throw err
+  })
+  return appBootstrapPromise
+}
 
 const app = Fastify({
   trustProxy: true,
@@ -351,9 +365,22 @@ app.get('/.well-known/ai-plugin.json', async (_req, reply) => {
   return reply.code(404).send('Not Found')
 })
 
+app.addHook('onRequest', async (request) => {
+  const url = request.url || ''
+  if (url === '/health' || url === '/healthz' || url === '/api/health') return
+  if (
+    url === '/i' ||
+    url.startsWith('/i?') ||
+    url.startsWith('/api/') ||
+    url.startsWith('/v1/')
+  ) {
+    await ensureAppBootstrapped()
+  }
+})
+
 await registerRoutes(app)
 
-const sendAgentMarkdownIfRequested = (
+const sendAgentMarkdownIfRequested = async (
   request: import('fastify').FastifyRequest,
   reply: import('fastify').FastifyReply,
 ) => {
@@ -361,7 +388,8 @@ const sendAgentMarkdownIfRequested = (
   const url = request.url || '/'
   if (!isPublicMarkdownRoute(url)) return null
   if (!prefersMarkdown(request.headers.accept)) return null
-  const { markdown, tokens } = renderRouteMarkdown(url)
+  await ensureAppBootstrapped()
+  const { markdown, tokens } = await renderRouteMarkdown(url)
   reply.header('Vary', 'Accept')
   reply.header('x-markdown-tokens', String(tokens))
   reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
@@ -406,7 +434,7 @@ if (isProd) {
     })
 
     app.get('/', async (request, reply) => {
-      const md = sendAgentMarkdownIfRequested(request, reply)
+      const md = await sendAgentMarkdownIfRequested(request, reply)
       if (md) return md
       return sendProdSpaHtml(request.url || '/', request.method, reply)
     })
@@ -441,7 +469,7 @@ if (isProd) {
         return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'Not Found' })
       }
       if (request.method === 'GET' || request.method === 'HEAD') {
-        const md = sendAgentMarkdownIfRequested(request, reply)
+        const md = await sendAgentMarkdownIfRequested(request, reply)
         if (md) return md
         return sendProdSpaHtml(url, request.method, reply)
       }
@@ -475,7 +503,7 @@ if (isProd) {
       return reply.code(404).send({ statusCode: 404, error: 'Not Found', message: 'Not Found' })
     }
 
-    const md = sendAgentMarkdownIfRequested(request, reply)
+    const md = await sendAgentMarkdownIfRequested(request, reply)
     if (md) return md
 
     const reqPath = url.split('?')[0] || '/'
@@ -527,6 +555,9 @@ const host = process.env.HOST || '0.0.0.0'
 
 await app.listen({ port, host })
 console.log(`Native1API server listening on http://${host}:${port}`)
+void ensureAppBootstrapped().catch((err) => {
+  console.error('[bootstrap] initial lazy seed failed (will retry on request):', err)
+})
 startReservationExpiryJob()
 startOpsMonitor()
 startModelStatusPoller()

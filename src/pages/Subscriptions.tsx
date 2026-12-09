@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 
+import { useCustomer } from '../auth/CustomerContext'
 import { useToast } from '../components/Toast'
 import { userApi, type SubscriptionPlanOption, type SubscriptionsResponse } from '../auth/userApi'
-import { formatFullTokenCount, formatTokenCount } from '../../shared/billing'
+import { formatFullTokenCount, formatTokenCount, formatUsdExact, tokensFromUsd, usdFromTokens } from '../../shared/billing'
+import { isTopLevelWindow, sanitizePayPalCheckoutUrl } from '../lib/safePayPalUrl'
 
 import './Subscriptions.css'
 
@@ -28,9 +31,17 @@ function allowance(plan: SubscriptionPlanOption) {
 }
 
 export function Subscriptions() {
+  const { user, refresh } = useCustomer()
   const { toast } = useToast()
   const [data, setData] = useState<SubscriptionsResponse | null>(null)
   const [selected, setSelected] = useState('')
+  const [payMethod, setPayMethod] = useState<'paypal' | 'balance'>('paypal')
+  const [submitting, setSubmitting] = useState(false)
+  const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string | null>(null)
+  const [watchId, setWatchId] = useState<string | null>(null)
+  const [watchToken, setWatchToken] = useState<string | null>(null)
+  const [banner, setBanner] = useState<string | null>(null)
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
   const load = useCallback(async () => {
@@ -60,6 +71,93 @@ export function Subscriptions() {
     return () => window.clearInterval(timer)
   }, [])
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const spay = params.get('spay')
+    const token = params.get('token') || undefined
+    const canceled = params.get('canceled') === '1'
+    if (!spay) return
+
+    window.history.replaceState({}, '', '/subscriptions')
+
+    if (canceled) {
+      void userApi.cancelSubscription(spay).catch(() => undefined)
+      toast('Payment canceled', 'info')
+      setBanner('Checkout canceled. Your subscription is unchanged.')
+      setPendingCheckoutUrl(null)
+      setWatchId(null)
+      return
+    }
+
+    setWatchId(spay)
+    setWatchToken(token ?? null)
+    setPendingCheckoutUrl(null)
+    setBanner('Confirming PayPal payment and activating subscription…')
+
+    userApi
+      .captureSubscription(spay, token)
+      .then((res) => {
+        if (res.credited) {
+          toast('Subscription activated')
+          setBanner('Subscription activated!')
+          setWatchId(null)
+          setWatchToken(null)
+          void load()
+          void refresh()
+        }
+      })
+      .catch((reason) => {
+        const msg = reason instanceof Error ? reason.message : 'Could not capture PayPal payment'
+        setBanner(msg)
+        toast(msg, 'error')
+        setWatchId(null)
+        setWatchToken(null)
+      })
+  }, [load, refresh, toast])
+
+  useEffect(() => {
+    if (!watchId) {
+      if (pollRef.current) clearInterval(pollRef.current)
+      pollRef.current = null
+      return
+    }
+    let inFlight = false
+    const tick = async () => {
+      if (inFlight) return
+      inFlight = true
+      try {
+        const status = await userApi.subscriptionPaymentStatus(watchId, watchToken ?? undefined)
+        if (status.credited) {
+          toast('Subscription activated')
+          setBanner('Subscription activated!')
+          setPendingCheckoutUrl(null)
+          setWatchId(null)
+          setWatchToken(null)
+          void load()
+          void refresh()
+          return
+        }
+        if (status.status === 'failed' || status.status === 'expired') {
+          setBanner('Payment did not complete. Please try again.')
+          setPendingCheckoutUrl(null)
+          setWatchId(null)
+          setWatchToken(null)
+        }
+      } catch {
+        // keep polling quietly
+      } finally {
+        inFlight = false
+      }
+    }
+    pollRef.current = setInterval(() => {
+      void tick()
+    }, 2000)
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current)
+      pollRef.current = null
+    }
+  }, [load, refresh, toast, watchId, watchToken])
+
   const plans = data?.plans ?? []
   const access = data?.access ?? null
   const plan = useMemo(() => {
@@ -68,6 +166,73 @@ export function Subscriptions() {
   }, [data?.plans, selected])
   const subscribed = access?.mode === 'subscription'
   const offerActive = Boolean(data?.offer && Date.parse(data.offer.expiresAt) > now)
+  const paypalEnabled = Boolean(data?.paypalEnabled || data?.payMethods?.includes('paypal'))
+  const walletUsd = usdFromTokens(user.balanceTokens)
+  const enoughBalance = Boolean(plan && Math.floor(user.balanceTokens) >= tokensFromUsd(plan.priceUsd))
+
+  const handlePurchase = async () => {
+    if (!plan || submitting) return
+    if (payMethod === 'paypal' && !paypalEnabled) {
+      toast('PayPal is not configured on this server', 'error')
+      return
+    }
+    if (payMethod === 'balance' && !enoughBalance) {
+      toast('Insufficient USD balance. Please top up first.', 'error')
+      return
+    }
+    setSubmitting(true)
+    setPendingCheckoutUrl(null)
+    try {
+      const res = await userApi.createSubscriptionPurchase({
+        plan: plan.key,
+        method: payMethod,
+      })
+      if (res.credited) {
+        toast('Subscription activated')
+        setBanner(`${plan.label} subscription activated using your USD balance.`)
+        void load()
+        void refresh()
+        return
+      }
+      const safeUrl = sanitizePayPalCheckoutUrl(res.invoiceUrl)
+      if (!safeUrl) {
+        throw new Error('Invalid PayPal checkout URL')
+      }
+      setWatchId(res.paymentId)
+      setWatchToken(null)
+      setPendingCheckoutUrl(safeUrl)
+      setBanner(`PayPal order created for ${plan.label}. Complete approval in PayPal.`)
+      if (isTopLevelWindow()) {
+        window.location.assign(safeUrl)
+      }
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : 'Could not complete purchase'
+      toast(msg, 'error')
+      setBanner(msg)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleCheckStatus = async () => {
+    if (!watchId) return
+    try {
+      const res = await userApi.captureSubscription(watchId, watchToken ?? undefined)
+      if (res.credited) {
+        toast('Subscription activated')
+        setBanner('Subscription activated!')
+        setPendingCheckoutUrl(null)
+        setWatchId(null)
+        setWatchToken(null)
+        void load()
+        void refresh()
+      } else {
+        setBanner('Payment has not been approved in PayPal yet.')
+      }
+    } catch (reason) {
+      toast(reason instanceof Error ? reason.message : 'Could not check payment status', 'error')
+    }
+  }
 
   return (
     <div className="page subscriptions-page">
@@ -79,6 +244,14 @@ export function Subscriptions() {
           </p>
         </div>
       </div>
+
+      {banner ? (
+        <div className="subs-banner" role="status">
+          <span className="billing-banner-dot" />
+          <strong>Status</strong>
+          <span>{banner}</span>
+        </div>
+      ) : null}
 
       <section className="subs-status" aria-label="Current allowance">
         <div>
@@ -153,16 +326,101 @@ export function Subscriptions() {
           <strong>{plan ? money(plan.priceUsd) : '—'}</strong>
         </div>
         <div className="method-grid">
-          <button type="button" className="method-card" disabled title="PayPal USD checkout is currently in sandbox setup">
+          <button
+            type="button"
+            className={`method-card ${payMethod === 'paypal' ? 'is-active' : ''}`}
+            disabled={!paypalEnabled || submitting}
+            onClick={() => setPayMethod('paypal')}
+          >
             <div className="method-info">
-              <span className="rpm-method-title">PayPal (USD) · Coming Soon</span>
-              <small>PayPal USD checkout is in sandbox setup — free daily allowance remains active</small>
+              <span className="rpm-method-title">PayPal (USD)</span>
+              <small>
+                {paypalEnabled
+                  ? 'Instant activation upon PayPal approval'
+                  : 'PayPal checkout is not configured'}
+              </small>
             </div>
+            {payMethod === 'paypal' && paypalEnabled ? <span className="method-active-dot" /> : null}
+          </button>
+
+          <button
+            type="button"
+            className={`method-card ${payMethod === 'balance' ? 'is-active' : ''}`}
+            disabled={submitting}
+            onClick={() => setPayMethod('balance')}
+          >
+            <div className="method-info">
+              <span className="rpm-method-title">USD Balance ({formatUsdExact(walletUsd)})</span>
+              <small>
+                {enoughBalance
+                  ? 'Pay directly from your wallet balance'
+                  : 'Top up your wallet to pay with balance'}
+              </small>
+            </div>
+            {payMethod === 'balance' ? <span className="method-active-dot" /> : null}
           </button>
         </div>
-        <button className="btn btn-primary btn-lg pay-btn" type="button" disabled>
-          PayPal Checkout (Coming Soon)
+
+        {payMethod === 'balance' && plan && !enoughBalance ? (
+          <p className="subs-warn" style={{ margin: 0 }}>
+            Your USD balance ({formatUsdExact(walletUsd)}) is below {money(plan.priceUsd)}.{' '}
+            <Link to="/billing" style={{ color: '#c9a8ff', textDecoration: 'underline' }}>
+              Top up wallet
+            </Link>
+            {' '}or choose PayPal.
+          </p>
+        ) : null}
+
+        <button
+          className="btn btn-primary btn-lg pay-btn"
+          type="button"
+          disabled={
+            !plan ||
+            submitting ||
+            (payMethod === 'paypal' && !paypalEnabled) ||
+            (payMethod === 'balance' && !enoughBalance)
+          }
+          onClick={() => void handlePurchase()}
+        >
+          {submitting
+            ? payMethod === 'balance'
+              ? 'Activating…'
+              : 'Creating PayPal Order…'
+            : !plan
+              ? 'Select a Plan'
+              : payMethod === 'balance'
+                ? `Pay ${money(plan.priceUsd)} from Balance`
+                : `Pay ${money(plan.priceUsd)} with PayPal`}
         </button>
+
+        {pendingCheckoutUrl ? (
+          <div className="promo-topup-bonus" role="region" aria-label="PayPal checkout link" style={{ marginTop: 0 }}>
+            <div className="promo-bonus-copy" style={{ width: '100%' }}>
+              <span>
+                <strong>PayPal order ready</strong>: If PayPal did not open automatically, continue using the link below.
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
+                <a
+                  href={pendingCheckoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary"
+                >
+                  Open PayPal Checkout
+                </a>
+                {watchId ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void handleCheckStatus()}
+                  >
+                    Check Payment Status
+                  </button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        ) : null}
       </section>
     </div>
   )

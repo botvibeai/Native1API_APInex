@@ -36,17 +36,17 @@ test('AbortError reports the actual streaming or non-streaming upstream timeout'
   assert.equal(upstreamFailureMessage(aborted, { stream: false }, true, 'apinex'), 'Upstream request timed out after 45s')
 })
 
-test('the open-source template does not ship hardcoded fallback chains', () => {
+test('the open-source template does not ship hardcoded fallback chains', async () => {
   assert.deepEqual(MODEL_UPSTREAM_FALLBACKS, {})
   for (const modelId of [...DEEPSEEK_ROUTES, ...GLM_ROUTES, ...LUNA_ROUTES, ...TERRA_ROUTES, ...GEMINI_ROUTES, ...QWEN_MAX_ROUTES]) {
-    assert.deepEqual(upstreamFallbacksFor(modelId), [])
+    assert.deepEqual(await upstreamFallbacksFor(modelId), [])
   }
   assert.equal(isProviderVariantRetryableError('apinex', 400, 'reasoning_content'), false)
 })
 
 
-test('Kimi K3 has no fallback', () => {
-  assert.deepEqual(upstreamFallbacksFor('kimi/k3'), [])
+test('Kimi K3 has no fallback', async () => {
+  assert.deepEqual(await upstreamFallbacksFor('kimi/k3'), [])
 })
 
 

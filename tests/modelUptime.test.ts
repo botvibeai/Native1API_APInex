@@ -19,8 +19,8 @@ test('uptimePercent ignores empty hours and halves partial ones', () => {
   assert.equal(uptimePercent(['up', 'load', 'partial', 'down']), 62.5)
 })
 
-test('buildModelUptime reflects no_data when a model has zero samples', () => {
-  const result = buildModelUptime()
+test('buildModelUptime reflects no_data when a model has zero samples', async () => {
+  const result = await buildModelUptime()
   assert.ok(Array.isArray(result.models))
   if (result.models.length > 0) {
     const untrafficked = result.models.find((m) => m.hours.every((h) => h.state === 'no_data'))

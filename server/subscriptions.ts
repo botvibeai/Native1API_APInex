@@ -22,96 +22,8 @@ import {
 
 const SETTINGS_KEY = 'subscription_settings'
 
-export function ensureSubscriptionSchema() {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS user_extra_tokens (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      pack_label TEXT NOT NULL,
-      token_limit INTEGER NOT NULL DEFAULT 0,
-      tokens_used INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL,
-      source TEXT NOT NULL,
-      source_ref TEXT,
-      price_cents INTEGER NOT NULL DEFAULT 0,
-      depleted_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_user_extra_tokens_user
-      ON user_extra_tokens(user_id, status);
-
-    CREATE TABLE IF NOT EXISTS extra_token_payments (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      pack_tokens INTEGER NOT NULL,
-      amount_cents INTEGER NOT NULL,
-      status TEXT NOT NULL,
-      order_id TEXT NOT NULL UNIQUE,
-      payment_id TEXT,
-      invoice_url TEXT,
-      pay_amount TEXT,
-      raw_status TEXT,
-      credited_at TEXT,
-      provider TEXT NOT NULL DEFAULT 'crypto',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_extra_token_payments_user
-      ON extra_token_payments(user_id, created_at);
-
-    CREATE TABLE IF NOT EXISTS free_tier_usage (
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      period_key TEXT NOT NULL,
-      tokens_used INTEGER NOT NULL DEFAULT 0,
-      tokens_reserved INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL,
-      PRIMARY KEY (user_id, period_key)
-    );
-    CREATE INDEX IF NOT EXISTS idx_free_tier_usage_period
-      ON free_tier_usage(period_key);
-
-    CREATE TABLE IF NOT EXISTS user_subscriptions (
-      id TEXT PRIMARY KEY,
-      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      plan_key TEXT NOT NULL,
-      plan_label TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      token_limit INTEGER NOT NULL DEFAULT 0,
-      tokens_used INTEGER NOT NULL DEFAULT 0,
-      tokens_reserved INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL,
-      source TEXT NOT NULL,
-      source_ref TEXT,
-      price_cents INTEGER NOT NULL DEFAULT 0,
-      started_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      expiry_warned_at TEXT,
-      expired_notified_at TEXT,
-      expiry_warn_24_at TEXT,
-      expiry_warn_12_at TEXT,
-      expiry_warn_3_at TEXT,
-      usage_alert_step INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS idx_user_subscriptions_user
-      ON user_subscriptions(user_id, status, expires_at);
-    CREATE INDEX IF NOT EXISTS idx_user_subscriptions_status
-      ON user_subscriptions(status, expires_at);
-  `)
-}
-
-ensureSubscriptionSchema()
-{
-  const freeCols = db.prepare('PRAGMA table_info(free_tier_usage)').all() as Array<{ name: string }>
-  if (!freeCols.some((c) => c.name === 'tokens_reserved')) {
-    db.exec('ALTER TABLE free_tier_usage ADD COLUMN tokens_reserved INTEGER NOT NULL DEFAULT 0')
-  }
-  const subCols = db.prepare('PRAGMA table_info(user_subscriptions)').all() as Array<{ name: string }>
-  if (!subCols.some((c) => c.name === 'tokens_reserved')) {
-    db.exec('ALTER TABLE user_subscriptions ADD COLUMN tokens_reserved INTEGER NOT NULL DEFAULT 0')
-  }
+export async function ensureSubscriptionSchema() {
+  // Schema is created idempotently during bootstrap (src/db/index.ts & server/db.ts).
 }
 
 function clampInt(value: unknown, fallback: number, min = 0): number {
@@ -124,9 +36,9 @@ function normalizeKind(value: unknown): SubscriptionGrantKind {
   return String(value ?? '').toLowerCase() === 'unlimited' ? 'unlimited' : 'custom'
 }
 
-export function getSubscriptionSettings(): SubscriptionSettings {
+export async function getSubscriptionSettings(): Promise<SubscriptionSettings> {
   const defaults = defaultSubscriptionSettings()
-  const raw = getSetting(SETTINGS_KEY, '')
+  const raw = await getSetting(SETTINGS_KEY, '')
   if (!raw) return defaults
 
   try {
@@ -158,7 +70,7 @@ export function getSubscriptionSettings(): SubscriptionSettings {
   }
 }
 
-export function updateSubscriptionSettings(input: {
+export async function updateSubscriptionSettings(input: {
   freeDailyTokens?: number
   plans?: Array<{
     key: string
@@ -170,8 +82,8 @@ export function updateSubscriptionSettings(input: {
     tokenLimit?: number
     isFeatured?: boolean
   }>
-}): SubscriptionSettings {
-  const current = getSubscriptionSettings()
+}): Promise<SubscriptionSettings> {
+  const current = await getSubscriptionSettings()
   const next: SubscriptionSettings = {
     freeDailyTokens:
       input.freeDailyTokens === undefined
@@ -194,16 +106,17 @@ export function updateSubscriptionSettings(input: {
       }
     }),
   }
-  setSetting(SETTINGS_KEY, JSON.stringify(next))
+  await setSetting(SETTINGS_KEY, JSON.stringify(next))
   return next
 }
 
-export function getSubscriptionPlan(key: SubscriptionPlanKey): SubscriptionPlanConfig | null {
-  return getSubscriptionSettings().plans.find((plan) => plan.key === key) ?? null
+export async function getSubscriptionPlan(key: SubscriptionPlanKey): Promise<SubscriptionPlanConfig | null> {
+  const settings = await getSubscriptionSettings()
+  return settings.plans.find((plan) => plan.key === key) ?? null
 }
 
-export function getFreeDailyTokens() {
-  return getSubscriptionSettings().freeDailyTokens
+export async function getFreeDailyTokens() {
+  return (await getSubscriptionSettings()).freeDailyTokens
 }
 
 export type ExtraTokensPackRow = {
@@ -243,6 +156,7 @@ export type SubscriptionRow = {
   kind: string
   token_limit: number
   tokens_used: number
+  tokens_reserved?: number
   status: string
   source: string
   source_ref: string | null
@@ -253,27 +167,28 @@ export type SubscriptionRow = {
   updated_at: string
 }
 
-export function expireDueSubscriptions(): number {
-  const result = db
+export async function expireDueSubscriptions(): Promise<number> {
+  const now = nowIso()
+  const result = await db
     .prepare(
       `UPDATE user_subscriptions
        SET status = 'expired', updated_at = ?
        WHERE status = 'active' AND datetime(expires_at) <= datetime(?)`,
     )
-    .run(nowIso(), nowIso())
+    .run(now, now)
   return result.changes
 }
 
-export function loadActiveSubscriptionRow(userId: string): SubscriptionRow | null {
-  expireDueSubscriptions()
-  const row = db
+export async function loadActiveSubscriptionRow(userId: string): Promise<SubscriptionRow | null> {
+  await expireDueSubscriptions()
+  const row = (await db
     .prepare(
       `SELECT * FROM user_subscriptions
        WHERE user_id = ? AND status = 'active' AND datetime(expires_at) > datetime(?)
        ORDER BY datetime(expires_at) DESC
        LIMIT 1`,
     )
-    .get(userId, nowIso()) as SubscriptionRow | undefined
+    .get(userId, nowIso())) as SubscriptionRow | undefined
   return row ?? null
 }
 
@@ -296,14 +211,9 @@ function toActiveExtraTokensPack(row: SubscriptionRow): ActiveExtraTokensPack {
   }
 }
 
-/**
- * Returns user's active pack.
- * If remaining tokens have dropped below 1,000,000 (and not unlimited),
- * the pack is marked depleted and null is returned.
- */
-export function getActiveExtraTokenPack(userId: string): ActiveExtraTokensPack | null {
-  expireDueSubscriptions()
-  const row = loadActiveSubscriptionRow(userId)
+export async function getActiveExtraTokenPack(userId: string): Promise<ActiveExtraTokensPack | null> {
+  await expireDueSubscriptions()
+  const row = await loadActiveSubscriptionRow(userId)
   if (!row) return null
   return toActiveExtraTokensPack(row)
 }
@@ -311,13 +221,13 @@ export function getActiveExtraTokenPack(userId: string): ActiveExtraTokensPack |
 /** Backward-compatible alias */
 export const getActiveSubscription = getActiveExtraTokenPack
 
-function freeUsedToday(userId: string, periodKey = utcPeriodKey()) {
-  const row = db
+async function freeUsedToday(userId: string, periodKey = utcPeriodKey()) {
+  const row = (await db
     .prepare(
       `SELECT tokens_used, COALESCE(tokens_reserved, 0) AS tokens_reserved
        FROM free_tier_usage WHERE user_id = ? AND period_key = ?`,
     )
-    .get(userId, periodKey) as { tokens_used: number; tokens_reserved: number } | undefined
+    .get(userId, periodKey)) as { tokens_used: number; tokens_reserved: number } | undefined
   return {
     used: Math.max(0, Number(row?.tokens_used ?? 0)),
     reserved: Math.max(0, Number(row?.tokens_reserved ?? 0)),
@@ -330,13 +240,13 @@ function freeUsedToday(userId: string, periodKey = utcPeriodKey()) {
  * 2. Otherwise: the daily free allowance, which resets at 00:00 UTC.
  * A spent subscription stays blocked until it expires or the user buys another plan.
  */
-export function getFreeTierAccess(userId: string): FreeTierAccess {
-  expireDueSubscriptions()
-  const rawRow = loadActiveSubscriptionRow(userId)
+export async function getFreeTierAccess(userId: string): Promise<FreeTierAccess> {
+  await expireDueSubscriptions()
+  const rawRow = await loadActiveSubscriptionRow(userId)
 
   if (rawRow) {
     const unlimited = normalizeKind(rawRow.kind) === 'unlimited'
-    const reserved = Math.max(0, Number((rawRow as any).tokens_reserved ?? 0))
+    const reserved = Math.max(0, Number(rawRow.tokens_reserved ?? 0))
     const totalCommitted = rawRow.tokens_used + reserved
     const remaining = unlimited ? null : Math.max(0, rawRow.token_limit - totalCommitted)
     const planKey = isSubscriptionPlanKey(rawRow.plan_key) && rawRow.plan_key !== 'custom' ? rawRow.plan_key : null
@@ -356,8 +266,8 @@ export function getFreeTierAccess(userId: string): FreeTierAccess {
   }
 
   const todayKey = utcPeriodKey()
-  const dailyLimit = getFreeDailyTokens()
-  const usage = freeUsedToday(userId, todayKey)
+  const dailyLimit = await getFreeDailyTokens()
+  const usage = await freeUsedToday(userId, todayKey)
   const totalCommitted = usage.used + usage.reserved
   return {
     allowed: totalCommitted < dailyLimit,
@@ -378,24 +288,20 @@ export type ReserveFreeTierResult =
   | { ok: true; holdType: 'subscription' | 'free_tier'; targetId: string; periodKey?: string; reservedTokens: number }
   | { ok: false; remaining: number; limit: number; error: string }
 
-/**
- * Atomically reserves free-tier or subscription tokens before sending requests upstream.
- * Uses an immediate SQLite transaction to eliminate concurrency / race condition bypasses (H-04).
- */
-export function tryReserveFreeTierTokens(userId: string, requestedTokens: number): ReserveFreeTierResult {
+export async function tryReserveFreeTierTokens(userId: string, requestedTokens: number): Promise<ReserveFreeTierResult> {
   const amount = Math.max(0, Math.floor(Number(requestedTokens) || 0))
   const now = nowIso()
   const todayKey = utcPeriodKey()
 
-  return db.transaction(() => {
+  return db.transaction(async () => {
     // 1. Subscription check
-    const rawRow = loadActiveSubscriptionRow(userId)
+    const rawRow = await loadActiveSubscriptionRow(userId)
     if (rawRow) {
       const unlimited = normalizeKind(rawRow.kind) === 'unlimited'
       if (unlimited) {
         return { ok: true as const, holdType: 'subscription' as const, targetId: rawRow.id, reservedTokens: 0 }
       }
-      const reserved = Math.max(0, Number((rawRow as any).tokens_reserved ?? 0))
+      const reserved = Math.max(0, Number(rawRow.tokens_reserved ?? 0))
       const projected = rawRow.tokens_used + reserved + amount
       if (projected > rawRow.token_limit) {
         const remaining = Math.max(0, rawRow.token_limit - (rawRow.tokens_used + reserved))
@@ -406,7 +312,7 @@ export function tryReserveFreeTierTokens(userId: string, requestedTokens: number
           error: `Subscription token limit would be exceeded. Remaining: ${remaining.toLocaleString('en-US')}, required: ${amount.toLocaleString('en-US')}`,
         }
       }
-      db.prepare(
+      await db.prepare(
         `UPDATE user_subscriptions
          SET tokens_reserved = COALESCE(tokens_reserved, 0) + ?, updated_at = ?
          WHERE id = ?`,
@@ -415,8 +321,8 @@ export function tryReserveFreeTierTokens(userId: string, requestedTokens: number
     }
 
     // 2. Daily free allowance check
-    const dailyLimit = getFreeDailyTokens()
-    const usage = freeUsedToday(userId, todayKey)
+    const dailyLimit = await getFreeDailyTokens()
+    const usage = await freeUsedToday(userId, todayKey)
     const projected = usage.used + usage.reserved + amount
 
     if (projected > dailyLimit) {
@@ -429,18 +335,18 @@ export function tryReserveFreeTierTokens(userId: string, requestedTokens: number
       }
     }
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO free_tier_usage (user_id, period_key, tokens_used, tokens_reserved, updated_at)
        VALUES (?, ?, 0, ?, ?)
        ON CONFLICT(user_id, period_key)
-       DO UPDATE SET tokens_reserved = COALESCE(tokens_reserved, 0) + excluded.tokens_reserved, updated_at = excluded.updated_at`,
+       DO UPDATE SET tokens_reserved = COALESCE(free_tier_usage.tokens_reserved, 0) + excluded.tokens_reserved, updated_at = excluded.updated_at`,
     ).run(userId, todayKey, amount, now)
 
     return { ok: true as const, holdType: 'free_tier' as const, targetId: userId, periodKey: todayKey, reservedTokens: amount }
   })()
 }
 
-export function settleFreeTierReservation(input: {
+export async function settleFreeTierReservation(input: {
   userId: string
   holdType: 'subscription' | 'free_tier'
   targetId: string
@@ -452,9 +358,9 @@ export function settleFreeTierReservation(input: {
   const reserved = Math.max(0, Math.floor(Number(input.reservedTokens) || 0))
   const actual = Math.max(0, Math.floor(Number(input.actualTokens) || 0))
 
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (input.holdType === 'subscription') {
-      db.prepare(
+      await db.prepare(
         `UPDATE user_subscriptions
          SET tokens_reserved = MAX(0, COALESCE(tokens_reserved, 0) - ?),
              tokens_used = tokens_used + ?,
@@ -463,7 +369,7 @@ export function settleFreeTierReservation(input: {
       ).run(reserved, actual, now, input.targetId)
 
       try {
-        db.prepare(
+        await db.prepare(
           `UPDATE user_extra_tokens
            SET tokens_used = tokens_used + ?, updated_at = ?
            WHERE id = ?`,
@@ -471,20 +377,20 @@ export function settleFreeTierReservation(input: {
       } catch {}
     } else {
       const periodKey = input.periodKey || utcPeriodKey()
-      db.prepare(
+      await db.prepare(
         `INSERT INTO free_tier_usage (user_id, period_key, tokens_used, tokens_reserved, updated_at)
          VALUES (?, ?, ?, 0, ?)
          ON CONFLICT(user_id, period_key)
          DO UPDATE SET
-           tokens_reserved = MAX(0, COALESCE(tokens_reserved, 0) - ?),
-           tokens_used = tokens_used + ?,
+           tokens_reserved = MAX(0, COALESCE(free_tier_usage.tokens_reserved, 0) - ?),
+           tokens_used = free_tier_usage.tokens_used + ?,
            updated_at = excluded.updated_at`,
       ).run(input.userId, periodKey, actual, now, reserved, actual)
     }
-  }).immediate()
+  })()
 }
 
-export function releaseFreeTierReservation(input: {
+export async function releaseFreeTierReservation(input: {
   userId: string
   holdType: 'subscription' | 'free_tier'
   targetId: string
@@ -495,9 +401,9 @@ export function releaseFreeTierReservation(input: {
   if (reserved <= 0) return
 
   const now = nowIso()
-  db.transaction(() => {
+  await db.transaction(async () => {
     if (input.holdType === 'subscription') {
-      db.prepare(
+      await db.prepare(
         `UPDATE user_subscriptions
          SET tokens_reserved = MAX(0, COALESCE(tokens_reserved, 0) - ?),
              updated_at = ?
@@ -505,7 +411,7 @@ export function releaseFreeTierReservation(input: {
       ).run(reserved, now, input.targetId)
     } else {
       const periodKey = input.periodKey || utcPeriodKey()
-      db.prepare(
+      await db.prepare(
         `UPDATE free_tier_usage
          SET tokens_reserved = MAX(0, COALESCE(tokens_reserved, 0) - ?),
              updated_at = ?
@@ -515,25 +421,22 @@ export function releaseFreeTierReservation(input: {
   })()
 }
 
-/**
- * Charges zero-cost model usage against user's account.
- */
-export function consumeFreeTierTokens(userId: string, tokens: number) {
+export async function consumeFreeTierTokens(userId: string, tokens: number) {
   const amount = Math.max(0, Math.floor(Number(tokens) || 0))
   if (amount <= 0) return
 
   const now = nowIso()
-  db.transaction(() => {
-    const rawRow = loadActiveSubscriptionRow(userId)
+  await db.transaction(async () => {
+    const rawRow = await loadActiveSubscriptionRow(userId)
     if (rawRow) {
-      db.prepare(
+      await db.prepare(
         `UPDATE user_subscriptions
          SET tokens_used = tokens_used + ?, updated_at = ?
          WHERE id = ?`,
       ).run(amount, now, rawRow.id)
 
       try {
-        db.prepare(
+        await db.prepare(
           `UPDATE user_extra_tokens
            SET tokens_used = tokens_used + ?, updated_at = ?
            WHERE id = ?`,
@@ -543,18 +446,18 @@ export function consumeFreeTierTokens(userId: string, tokens: number) {
     }
 
     const periodKey = utcPeriodKey()
-    db.prepare(
+    await db.prepare(
       `INSERT INTO free_tier_usage (user_id, period_key, tokens_used, updated_at)
        VALUES (?, ?, ?, ?)
        ON CONFLICT(user_id, period_key)
-       DO UPDATE SET tokens_used = tokens_used + excluded.tokens_used, updated_at = excluded.updated_at`,
+       DO UPDATE SET tokens_used = free_tier_usage.tokens_used + excluded.tokens_used, updated_at = excluded.updated_at`,
     ).run(userId, periodKey, amount, now)
-  }).immediate()
+  })()
 }
 
-export function resetFreeTierDailyUsage(userId: string, periodKey = utcPeriodKey()) {
+export async function resetFreeTierDailyUsage(userId: string, periodKey = utcPeriodKey()) {
   const now = nowIso()
-  db.prepare(
+  await db.prepare(
     `INSERT INTO free_tier_usage (user_id, period_key, tokens_used, updated_at)
      VALUES (?, ?, 0, ?)
      ON CONFLICT(user_id, period_key)
@@ -569,7 +472,7 @@ export function startSubscriptionNotificationJob() {
 
   const tick = async () => {
     try {
-      expireDueSubscriptions()
+      await expireDueSubscriptions()
     } catch (reason) {
       console.error('[subscriptions] expiry notification run failed', reason)
     }
@@ -580,7 +483,6 @@ export function startSubscriptionNotificationJob() {
   notificationTimer.unref?.()
 }
 
-/** 402 body copy shown when a free-model allowance is spent. */
 export function freeTierExhaustedMessage(access: FreeTierAccess) {
   const page = `${siteUrl()}${SUBSCRIPTIONS_PATH}`
   if (access.mode === 'subscription') {
@@ -609,8 +511,8 @@ export type ActivateSubscriptionInput = {
   grantedTokenLimit?: number | null
 }
 
-export function activateSubscription(input: ActivateSubscriptionInput) {
-  const plan = input.planKey && isSubscriptionPlanKey(input.planKey) ? getSubscriptionPlan(input.planKey) : null
+export async function activateSubscription(input: ActivateSubscriptionInput) {
+  const plan = input.planKey && isSubscriptionPlanKey(input.planKey) ? await getSubscriptionPlan(input.planKey) : null
   const now = nowIso()
   const days = Math.max(1, Math.floor(Number(input.grantedDays ?? plan?.days ?? 1)))
   const kind = normalizeKind(input.grantedKind ?? plan?.kind ?? 'custom')
@@ -618,14 +520,14 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
   const applyCheckoutBonus = input.source === 'purchase'
   const tokenLimitForGrant = kind === 'unlimited' || baseTokens <= 0 || !applyCheckoutBonus
     ? baseTokens
-    : applyCombinedSubscriptionBonus(input.userId, baseTokens).tokens
+    : (await applyCombinedSubscriptionBonus(input.userId, baseTokens)).tokens
 
   const durationMs = days * 24 * 60 * 60 * 1000
   const planKey = plan?.key ?? (typeof input.planKey === 'string' && input.planKey.trim() ? input.planKey.trim() : 'custom')
   const planLabel = input.planLabel ?? plan?.label ?? `${days} days`
 
-  return db.transaction(() => {
-    const existing = loadActiveSubscriptionRow(input.userId)
+  return db.transaction(async () => {
+    const existing = await loadActiveSubscriptionRow(input.userId)
 
     if (existing) {
       const base = Math.max(Date.parse(existing.expires_at) || Date.now(), Date.now())
@@ -633,7 +535,7 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
       const nextKind = kind === 'unlimited' ? 'unlimited' : normalizeKind(existing.kind) === 'unlimited' ? 'unlimited' : 'custom'
       const nextLimit = nextKind === 'unlimited' ? 0 : Math.max(0, existing.token_limit) + tokenLimitForGrant
 
-      db.prepare(
+      await db.prepare(
         `UPDATE user_subscriptions
          SET plan_key = ?, plan_label = ?, kind = ?, token_limit = ?, expires_at = ?,
              price_cents = price_cents + ?, source_ref = COALESCE(?, source_ref), updated_at = ?,
@@ -653,7 +555,7 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
         existing.id,
       )
 
-      db.prepare(
+      await db.prepare(
         `UPDATE user_extra_tokens
          SET pack_label = ?, token_limit = ?, price_cents = price_cents + ?,
              source_ref = COALESCE(?, source_ref), status = 'active', depleted_at = NULL, updated_at = ?
@@ -667,7 +569,7 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
         existing.id,
       )
 
-      const row = db.prepare(`SELECT * FROM user_subscriptions WHERE id = ?`).get(existing.id) as SubscriptionRow
+      const row = (await db.prepare(`SELECT * FROM user_subscriptions WHERE id = ?`).get(existing.id)) as SubscriptionRow
       return { extended: true as const, subscription: toActiveExtraTokensPack(row) }
     }
 
@@ -675,7 +577,7 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
     const expiresAt = new Date(Date.now() + durationMs).toISOString()
     const finalTokens = kind === 'unlimited' ? 0 : tokenLimitForGrant
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO user_subscriptions
         (id, user_id, plan_key, plan_label, kind, token_limit, tokens_used, status, source,
          source_ref, price_cents, started_at, expires_at, created_at, updated_at)
@@ -696,7 +598,7 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
       now,
     )
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO user_extra_tokens
         (id, user_id, pack_label, token_limit, tokens_used, status, source, source_ref, price_cents, depleted_at, created_at, updated_at)
        VALUES (?, ?, ?, ?, 0, 'active', ?, ?, ?, NULL, ?, ?)`,
@@ -712,30 +614,28 @@ export function activateSubscription(input: ActivateSubscriptionInput) {
       now,
     )
 
-    const row = db.prepare(`SELECT * FROM user_subscriptions WHERE id = ?`).get(subscriptionId) as SubscriptionRow
+    const row = (await db.prepare(`SELECT * FROM user_subscriptions WHERE id = ?`).get(subscriptionId)) as SubscriptionRow
     return { extended: false as const, subscription: toActiveExtraTokensPack(row) }
-  }).immediate()
+  })()
 }
 
-
-
-export function revokeActiveSubscription(userId: string) {
-  const row = loadActiveSubscriptionRow(userId)
+export async function revokeActiveSubscription(userId: string) {
+  const row = await loadActiveSubscriptionRow(userId)
   if (!row) return { revoked: false as const }
   const now = nowIso()
 
-  db.prepare(
+  await db.prepare(
     `UPDATE user_subscriptions SET status = 'revoked', updated_at = ? WHERE id = ? AND status = 'active'`,
   ).run(now, row.id)
 
-  db.prepare(
+  await db.prepare(
     `UPDATE user_extra_tokens SET status = 'revoked', updated_at = ? WHERE id = ?`,
   ).run(now, row.id)
 
   return { revoked: true as const, subscriptionId: row.id }
 }
 
-export function purchaseSubscriptionWithBalance(input: {
+export async function purchaseSubscriptionWithBalance(input: {
   userId: string
   planKey: SubscriptionPlanKey
   tokens?: number
@@ -743,25 +643,25 @@ export function purchaseSubscriptionWithBalance(input: {
   if (input.planKey === 'custom' || (input.tokens != null && input.tokens > 0 && !isSubscriptionPlanKey(input.planKey))) {
     throw new Error('Choose a subscription plan')
   }
-  const plan = getSubscriptionPlan(input.planKey)
+  const plan = await getSubscriptionPlan(input.planKey)
   if (!plan || !plan.enabled) throw new Error('Unknown subscription plan')
   const listCents = Math.max(0, Math.round(plan.priceCents))
-  const offer = getActiveSubscriptionOffer(input.userId)
+  const offer = await getActiveSubscriptionOffer(input.userId)
   const amountCents = applyOfferCents(listCents, offer)
 
   if (amountCents < 1) throw new Error('Plan price is not configured')
   const paymentId = id('spay')
   const sourceRef = `wallet:sub:${paymentId}`
 
-  const activated = db.transaction(() => {
-    debitWalletForPurchase({
+  const activated = await db.transaction(async () => {
+    await debitWalletForPurchase({
       userId: input.userId,
       amountCents,
       kind: 'subscription',
       sourceRef,
       note: `Subscription ${plan.label} · paid from balance`,
     })
-    const res = activateSubscription({
+    const res = await activateSubscription({
       userId: input.userId,
       planKey: plan.key,
       planLabel: plan.label,
@@ -773,10 +673,10 @@ export function purchaseSubscriptionWithBalance(input: {
       grantedTokenLimit: plan.tokenLimit,
     })
     if (offer) {
-      consumeSubscriptionOffer(input.userId)
+      await consumeSubscriptionOffer(input.userId)
     }
     return res
-  }).immediate()
+  })()
 
   return {
     credited: true as const,
@@ -790,7 +690,7 @@ export function purchaseSubscriptionWithBalance(input: {
     planLabel: plan.label,
     extended: activated.extended,
     subscription: activated.subscription,
-    access: getFreeTierAccess(input.userId),
+    access: await getFreeTierAccess(input.userId),
   }
 }
 
@@ -821,7 +721,7 @@ export async function runSubscriptionExpiryNotifications(
 
   for (const window of EXPIRY_WINDOWS) {
     const warnBeforeIso = new Date(now + window.ms).toISOString()
-    const dueWarning = db
+    const dueWarning = (await db
       .prepare(
         `SELECT s.id, s.user_id, s.plan_label, s.kind, s.token_limit, s.tokens_used, s.expires_at
          FROM user_subscriptions s
@@ -833,7 +733,7 @@ export async function runSubscriptionExpiryNotifications(
            AND u.telegram_id IS NOT NULL
          LIMIT 200`,
       )
-      .all(nowIsoStr, warnBeforeIso) as Array<{
+      .all(nowIsoStr, warnBeforeIso)) as Array<{
       id: string
       user_id: string
       plan_label: string
@@ -845,12 +745,12 @@ export async function runSubscriptionExpiryNotifications(
 
     for (const row of dueWarning) {
       if (!subscriptionStillHasTokens(row)) {
-        db.prepare(
+        await db.prepare(
           `UPDATE user_subscriptions SET ${window.column} = ?, updated_at = ? WHERE id = ? AND ${window.column} IS NULL`,
         ).run(nowIsoStr, nowIsoStr, row.id)
         continue
       }
-      const claimed = db
+      const claimed = await db
         .prepare(
           `UPDATE user_subscriptions SET ${window.column} = ?, updated_at = ?
            WHERE id = ? AND ${window.column} IS NULL`,
@@ -872,7 +772,7 @@ export async function runSubscriptionExpiryNotifications(
     }
   }
 
-  const dueExpired = db
+  const dueExpired = (await db
     .prepare(
       `SELECT s.id, s.user_id, s.plan_label, s.expires_at
        FROM user_subscriptions s
@@ -883,7 +783,7 @@ export async function runSubscriptionExpiryNotifications(
          AND u.telegram_id IS NOT NULL
        LIMIT 200`,
     )
-    .all(nowIsoStr) as Array<{
+    .all(nowIsoStr)) as Array<{
     id: string
     user_id: string
     plan_label: string
@@ -891,8 +791,8 @@ export async function runSubscriptionExpiryNotifications(
   }>
 
   for (const row of dueExpired) {
-    const stillCovered = loadActiveSubscriptionRow(row.user_id)
-    const claimed = db
+    const stillCovered = await loadActiveSubscriptionRow(row.user_id)
+    const claimed = await db
       .prepare(
         `UPDATE user_subscriptions SET expired_notified_at = ?, updated_at = ?
          WHERE id = ? AND expired_notified_at IS NULL`,
@@ -906,7 +806,7 @@ export async function runSubscriptionExpiryNotifications(
       `Plan: ${row.plan_label}\n` +
       `Expired: ${formatExpiryForMessage(row.expires_at)}\n\n` +
       `You are back on the free daily allowance of ` +
-      `${formatTokenCount(getFreeDailyTokens())} tokens, which resets at 00:00 UTC.\n\n` +
+      `${formatTokenCount(await getFreeDailyTokens())} tokens, which resets at 00:00 UTC.\n\n` +
       `Renew at ${siteUrl()}${SUBSCRIPTIONS_PATH}`
     if (await notify(row.user_id, text)) expired += 1
   }
@@ -914,8 +814,8 @@ export async function runSubscriptionExpiryNotifications(
   return { warned, expired }
 }
 
-export function getAdminActiveSubscriptions(limit = 100) {
-  const rows = db
+export async function getAdminActiveSubscriptions(limit = 100) {
+  const rows = (await db
     .prepare(
       `SELECT s.id, s.user_id, u.email, s.plan_key, s.plan_label, s.kind, s.token_limit, s.tokens_used,
               s.price_cents, s.source, s.started_at, s.expires_at, s.created_at
@@ -925,7 +825,7 @@ export function getAdminActiveSubscriptions(limit = 100) {
        ORDER BY datetime(s.created_at) DESC
        LIMIT ?`,
     )
-    .all(limit) as Array<{
+    .all(limit)) as Array<{
     id: string
     user_id: string
     email: string
@@ -958,15 +858,15 @@ export function getAdminActiveSubscriptions(limit = 100) {
   }))
 }
 
-export function getAdminSubscriptionStats() {
+export async function getAdminSubscriptionStats() {
   const active = (
-    db.prepare(`SELECT COUNT(*) AS c FROM user_subscriptions WHERE status = 'active'`).get() as { c: number }
+    (await db.prepare(`SELECT COUNT(*) AS c FROM user_subscriptions WHERE status = 'active'`).get()) as { c: number }
   ).c
-  const revenueRow = db
+  const revenueRow = (await db
     .prepare(
       `SELECT COALESCE(SUM(price_cents), 0) AS s FROM user_subscriptions WHERE source = 'purchase'`,
     )
-    .get() as { s: number }
+    .get()) as { s: number }
   return {
     activeSubscriptions: active,
     revenueCents: Math.max(0, Math.round(Number(revenueRow?.s) || 0)),
@@ -980,14 +880,14 @@ export function getAdminSubscriptionStats() {
   }
 }
 
-export function getAdminUserAllowances() {
-  const rows = db
+export async function getAdminUserAllowances() {
+  const rows = (await db
     .prepare(
       `SELECT u.id, s.plan_label, s.token_limit, s.tokens_used, s.expires_at
        FROM users u
        LEFT JOIN user_subscriptions s ON s.user_id = u.id AND s.status = 'active'`,
     )
-    .all() as Array<{ id: string; plan_label: string | null; token_limit: number | null; tokens_used: number | null; expires_at: string | null }>
+    .all()) as Array<{ id: string; plan_label: string | null; token_limit: number | null; tokens_used: number | null; expires_at: string | null }>
 
   const map = new Map<string, {
     planKey: string | null
@@ -1001,7 +901,7 @@ export function getAdminUserAllowances() {
     expiresAt: string | null
   }>()
 
-  const dailyLimit = getFreeDailyTokens()
+  const dailyLimit = await getFreeDailyTokens()
   for (const r of rows) {
     if (r.plan_label && r.token_limit != null && r.token_limit > 0) {
       const used = r.tokens_used ?? 0
@@ -1018,7 +918,7 @@ export function getAdminUserAllowances() {
         expiresAt: r.expires_at,
       })
     } else {
-      const usage = freeUsedToday(r.id)
+      const usage = await freeUsedToday(r.id)
       const used = usage.used
       map.set(r.id, {
         planKey: null,
@@ -1036,7 +936,7 @@ export function getAdminUserAllowances() {
   return map
 }
 
-export function getSubscriptionHistory(userId: string) {
+export async function getSubscriptionHistory(userId: string) {
   return db
     .prepare(
       `SELECT id, plan_label, token_limit, tokens_used, status, price_cents, created_at

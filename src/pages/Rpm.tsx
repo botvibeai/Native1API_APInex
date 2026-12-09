@@ -1,25 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useCustomer } from '../auth/CustomerContext'
 import { userApi, type RpmState } from '../auth/userApi'
 import { useToast } from '../components/Toast'
-
 import { lockPageScroll } from '../lib/scrollLock'
+import { isTopLevelWindow, sanitizePayPalCheckoutUrl } from '../lib/safePayPalUrl'
 import { type RpmCatalogPlan } from '../../shared/rpm'
 import './Rpm.css'
-
-// Configuration for RPM upgrades
-const RPM_TIERS: Record<number, { planId: string; paypalPrice: string; days: number }> = {
-  30: {
-    planId: 'plan_hWkTlsb0JkKnQ',
-    paypalPrice: '10.00',
-    days: 30,
-  },
-  60: {
-    planId: 'plan_S0kHbhDSzYQhx',
-    paypalPrice: '20.00',
-    days: 30,
-  },
-}
 
 function formatPrice(cents: number) {
   const dollars = cents / 100
@@ -39,11 +26,15 @@ function formatUntil(iso: string | null | undefined) {
 }
 
 export function Rpm() {
+  const { refresh } = useCustomer()
   const { toast } = useToast()
   const [data, setData] = useState<RpmState | null>(null)
   const [banner, setBanner] = useState<string | null>(null)
   const [watchId, setWatchId] = useState<string | null>(null)
+  const [watchToken, setWatchToken] = useState<string | null>(null)
   const [checkoutPlan, setCheckoutPlan] = useState<RpmCatalogPlan | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const load = useCallback(async () => {
@@ -65,15 +56,45 @@ export function Rpm() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const paymentId = params.get('rpay')
+    const token = params.get('token') || undefined
     if (!paymentId) return
-    if (params.get('canceled') === '1') {
-      setBanner('Checkout canceled. Your current RPM is unchanged.')
-    } else {
-      setWatchId(paymentId)
-      setBanner('Payment detected — waiting for confirmation…')
-    }
+
     window.history.replaceState({}, '', '/rpm')
-  }, [])
+
+    if (params.get('canceled') === '1') {
+      void userApi.cancelRpm(paymentId).catch(() => undefined)
+      setBanner('Checkout canceled. Your current RPM is unchanged.')
+      toast('Payment canceled', 'info')
+      setPendingCheckoutUrl(null)
+      setWatchId(null)
+      return
+    }
+
+    setWatchId(paymentId)
+    setWatchToken(token ?? null)
+    setPendingCheckoutUrl(null)
+    setBanner('Confirming PayPal payment and activating RPM…')
+
+    userApi
+      .captureRpm(paymentId, token)
+      .then((res) => {
+        if (res.credited) {
+          setBanner(`Active. Your account is now at ${res.rpm.rpm} requests per minute.`)
+          toast(`${res.rpm.rpm} RPM is active`)
+          setData(res.rpm)
+          setWatchId(null)
+          setWatchToken(null)
+          void refresh()
+        }
+      })
+      .catch((reason) => {
+        const msg = reason instanceof Error ? reason.message : 'Could not capture PayPal payment'
+        setBanner(msg)
+        toast(msg, 'error')
+        setWatchId(null)
+        setWatchToken(null)
+      })
+  }, [refresh, toast])
 
   useEffect(() => {
     if (!watchId) {
@@ -86,17 +107,23 @@ export function Rpm() {
       if (inFlight) return
       inFlight = true
       try {
-        const status = await userApi.rpmPaymentStatus(watchId)
+        const status = await userApi.rpmPaymentStatus(watchId, watchToken ?? undefined)
         if (status.credited) {
           setBanner(`Active. Your account is now at ${status.rpm.rpm} requests per minute.`)
           toast(`${status.rpm.rpm} RPM is active`)
           setData(status.rpm)
+          setPendingCheckoutUrl(null)
           setWatchId(null)
+          setWatchToken(null)
+          setCheckoutPlan(null)
+          void refresh()
           return
         }
         if (status.status === 'failed' || status.status === 'expired') {
           setBanner('Payment did not complete. You can try again.')
+          setPendingCheckoutUrl(null)
           setWatchId(null)
+          setWatchToken(null)
           return
         }
         setBanner('Waiting for PayPal confirmation…')
@@ -106,17 +133,19 @@ export function Rpm() {
         inFlight = false
       }
     }
-    void tick()
     pollRef.current = setInterval(() => void tick(), 2000)
     return () => {
       if (pollRef.current) clearInterval(pollRef.current)
     }
-  }, [toast, watchId])
+  }, [refresh, toast, watchId, watchToken])
 
   useEffect(() => {
     if (!checkoutPlan) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setCheckoutPlan(null)
+      if (e.key === 'Escape') {
+        setCheckoutPlan(null)
+        setPendingCheckoutUrl(null)
+      }
     }
     document.addEventListener('keydown', onKey)
     const unlock = lockPageScroll()
@@ -126,17 +155,56 @@ export function Rpm() {
     }
   }, [checkoutPlan])
 
-
-
-
+  const paypalEnabled = data?.paypalEnabled ?? true
   const plans = data?.plans ?? []
   const activeKey = data?.source === 'grant' ? 'custom' : (data?.planKey ?? 'free')
 
-  const selectedTier = checkoutPlan ? (RPM_TIERS[checkoutPlan.rpm] ?? {
-    planId: checkoutPlan.rpm >= 60 ? RPM_TIERS[60].planId : RPM_TIERS[30].planId,
-    paypalPrice: (checkoutPlan.priceCents / 100).toFixed(2),
-    days: 30,
-  }) : null
+  const handleRpmPay = async () => {
+    if (!checkoutPlan || submitting || !paypalEnabled) return
+    setSubmitting(true)
+    setPendingCheckoutUrl(null)
+    try {
+      const res = await userApi.purchaseRpm(checkoutPlan.key)
+      const safeUrl = sanitizePayPalCheckoutUrl(res.invoiceUrl)
+      if (!safeUrl) {
+        throw new Error('Invalid PayPal checkout URL')
+      }
+      setWatchId(res.paymentId)
+      setWatchToken(null)
+      setPendingCheckoutUrl(safeUrl)
+      setBanner(`PayPal order created for ${res.rpm} RPM. Complete approval in PayPal.`)
+      if (isTopLevelWindow()) {
+        window.location.assign(safeUrl)
+      }
+    } catch (reason) {
+      const msg = reason instanceof Error ? reason.message : 'Could not start PayPal checkout'
+      toast(msg, 'error')
+      setBanner(msg)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleCheckStatus = async () => {
+    if (!watchId) return
+    try {
+      const res = await userApi.captureRpm(watchId, watchToken ?? undefined)
+      if (res.credited) {
+        setBanner(`Active. Your account is now at ${res.rpm.rpm} requests per minute.`)
+        toast(`${res.rpm.rpm} RPM is active`)
+        setData(res.rpm)
+        setPendingCheckoutUrl(null)
+        setWatchId(null)
+        setWatchToken(null)
+        setCheckoutPlan(null)
+        void refresh()
+      } else {
+        setBanner('Payment has not been approved in PayPal yet.')
+      }
+    } catch (reason) {
+      toast(reason instanceof Error ? reason.message : 'Could not verify payment status', 'error')
+    }
+  }
 
   return (
     <div className="page rpm-page">
@@ -213,6 +281,7 @@ export function Rpm() {
                     type="button"
                     disabled={active || !plan.enabled}
                     onClick={() => {
+                      setPendingCheckoutUrl(null)
                       setCheckoutPlan(plan)
                     }}
                   >
@@ -225,9 +294,17 @@ export function Rpm() {
         })}
       </div>
 
-      {checkoutPlan && selectedTier ? createPortal(
+      {checkoutPlan ? createPortal(
         <div className="rpm-modal-root" role="dialog" aria-modal="true" aria-labelledby="rpm-modal-title">
-          <button className="rpm-modal-backdrop" type="button" aria-label="Close dialog" onClick={() => setCheckoutPlan(null)} />
+          <button
+            className="rpm-modal-backdrop"
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => {
+              setCheckoutPlan(null)
+              setPendingCheckoutUrl(null)
+            }}
+          />
           <div className="rpm-modal-panel">
             <div className="rpm-modal-header">
               <h2 id="rpm-modal-title">Upgrade to {checkoutPlan.rpm} RPM</h2>
@@ -235,7 +312,10 @@ export function Rpm() {
                 className="btn btn-ghost btn-icon modal-close"
                 type="button"
                 aria-label="Close"
-                onClick={() => setCheckoutPlan(null)}
+                onClick={() => {
+                  setCheckoutPlan(null)
+                  setPendingCheckoutUrl(null)
+                }}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
@@ -245,16 +325,13 @@ export function Rpm() {
 
             <p className="rpm-modal-desc">
               Get {checkoutPlan.rpm} requests per minute for 30 days, active across all API keys on your account.
-              Select your payment method:
             </p>
 
-            <div className="rpm-modal-methods">
+            <div className="rpm-modal-methods" style={{ gridTemplateColumns: '1fr' }}>
               <button
                 type="button"
-                className="rpm-method-btn"
-                disabled
-                title="PayPal USD checkout is currently in sandbox setup"
-                style={{ opacity: 0.65, cursor: 'not-allowed' }}
+                className={`rpm-method-btn ${paypalEnabled ? 'is-active' : ''}`}
+                disabled={!paypalEnabled}
               >
                 <div className="rpm-method-top">
                   <span className="rpm-method-title">
@@ -262,30 +339,59 @@ export function Rpm() {
                       <rect x="2" y="5" width="20" height="14" rx="2" />
                       <line x1="2" y1="10" x2="22" y2="10" />
                     </svg>
-                    PayPal (USD) · Coming Soon
+                    PayPal (USD)
                   </span>
-                  <span className="rpm-method-price">${selectedTier.paypalPrice} USD</span>
+                  <span className="rpm-method-price">${(checkoutPlan.priceCents / 100).toFixed(2)} USD</span>
                 </div>
-                <span className="rpm-method-note">PayPal USD checkout is currently in sandbox setup</span>
+                <span className="rpm-method-note">
+                  {paypalEnabled
+                    ? 'Instant 30-day RPM activation upon PayPal approval'
+                    : 'PayPal credentials are not configured on this server'}
+                </span>
               </button>
             </div>
 
-            <div className="rpm-pay-action">
+            <div className="rpm-pay-action" style={{ display: 'grid', gap: '10px' }}>
               <button
                 id="rpm-pay-btn"
                 className="btn btn-primary rpm-pay-submit"
                 type="button"
-                disabled
+                disabled={submitting || !paypalEnabled}
+                onClick={() => void handleRpmPay()}
               >
-                PayPal Checkout (Coming Soon)
+                {submitting
+                  ? 'Creating PayPal Order…'
+                  : !paypalEnabled
+                    ? 'PayPal Unavailable'
+                    : `Pay $${(checkoutPlan.priceCents / 100).toFixed(2)} with PayPal`}
               </button>
+
+              {pendingCheckoutUrl ? (
+                <div style={{ display: 'grid', gap: '8px' }}>
+                  <a
+                    href={pendingCheckoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-secondary rpm-pay-submit"
+                  >
+                    Open PayPal Checkout
+                  </a>
+                  {watchId ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost rpm-pay-submit"
+                      onClick={() => void handleCheckStatus()}
+                    >
+                      Check Payment Status
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
         </div>,
         document.body,
       ) : null}
-
-
     </div>
   )
 }

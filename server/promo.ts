@@ -121,7 +121,15 @@ function parseExpiresAt(raw: string | null | undefined, opts: { requireFuture: b
   return new Date(t).toISOString()
 }
 
-export function rowFromDb(row: Record<string, unknown>): PromoCodeRow {
+function isUniqueConstraintError(reason: unknown): boolean {
+  const err = reason as { code?: string; message?: string } | null
+  if (!err) return false
+  if (err.code === '23505' || err.code === 'SQLITE_CONSTRAINT_UNIQUE') return true
+  const msg = String(err.message ?? '')
+  return msg.includes('UNIQUE') || msg.toLowerCase().includes('duplicate key')
+}
+
+export async function rowFromDb(row: Record<string, unknown>): Promise<PromoCodeRow> {
   const legacyTokens = Number(row.reward_tokens ?? 0)
   const storedCents = Number(row.reward_cents ?? 0)
   const rewardCents =
@@ -137,7 +145,7 @@ export function rowFromDb(row: Record<string, unknown>): PromoCodeRow {
 
   let planLabel: string | null = null
   if (type === 'subscription' && planKey) {
-    const plan = getSubscriptionPlan(planKey as SubscriptionPlanKey)
+    const plan = await getSubscriptionPlan(planKey as SubscriptionPlanKey)
     planLabel = plan?.label ?? planKey
   } else if (type === 'subscription_custom') {
     const days = customDays ?? 1
@@ -186,17 +194,17 @@ export function rowFromDb(row: Record<string, unknown>): PromoCodeRow {
   }
 }
 
-export function listPromoCodes(): PromoCodeRow[] {
-  const rows = db
+export async function listPromoCodes(): Promise<PromoCodeRow[]> {
+  const rows = (await db
     .prepare(
       `SELECT * FROM promo_codes
        ORDER BY datetime(created_at) DESC`,
     )
-    .all() as Array<Record<string, unknown>>
-  return rows.map(rowFromDb)
+    .all()) as Array<Record<string, unknown>>
+  return Promise.all(rows.map(rowFromDb))
 }
 
-export function createPromoCode(input: {
+export async function createPromoCode(input: {
   code: string
   type?: PromoType
   planKey?: string | null
@@ -244,7 +252,7 @@ export function createPromoCode(input: {
     if (!isSubscriptionPlanKey(rawKey)) {
       throw new Error('Please select a valid subscription plan')
     }
-    const plan = getSubscriptionPlan(rawKey)
+    const plan = await getSubscriptionPlan(rawKey)
     if (!plan) {
       throw new Error('Unknown subscription plan')
     }
@@ -296,7 +304,7 @@ export function createPromoCode(input: {
   const promoId = id('promo')
   const createdAt = nowIso()
   try {
-    db.prepare(
+    await db.prepare(
       `INSERT INTO promo_codes
         (id, code, type, plan_key, custom_days, custom_token_limit, discount_mode, discount_value, offer_unit, offer_amount, bonus_target, bonus_percent, bonus_duration_unit, bonus_duration_value, reward_cents, reward_tokens, max_uses, used_count, expires_at, note, created_at, created_by, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
@@ -325,17 +333,16 @@ export function createPromoCode(input: {
       status,
     )
   } catch (reason) {
-    const msg = reason instanceof Error ? reason.message : ''
-    if (msg.includes('UNIQUE')) throw new Error('Promo code already exists')
+    if (isUniqueConstraintError(reason)) throw new Error('Promo code already exists')
     throw reason
   }
 
   return rowFromDb(
-    db.prepare(`SELECT * FROM promo_codes WHERE id = ?`).get(promoId) as Record<string, unknown>,
+    (await db.prepare(`SELECT * FROM promo_codes WHERE id = ?`).get(promoId)) as Record<string, unknown>,
   )
 }
 
-export function updatePromoCode(
+export async function updatePromoCode(
   promoId: string,
   input: {
     code: string
@@ -385,7 +392,7 @@ export function updatePromoCode(
     if (!isSubscriptionPlanKey(rawKey)) {
       throw new Error('Please select a valid subscription plan')
     }
-    const plan = getSubscriptionPlan(rawKey)
+    const plan = await getSubscriptionPlan(rawKey)
     if (!plan) {
       throw new Error('Unknown subscription plan')
     }
@@ -435,7 +442,7 @@ export function updatePromoCode(
   const status = normalizePromoStatus(input.status)
 
   try {
-    db.prepare(
+    await db.prepare(
       `UPDATE promo_codes
        SET code = ?, type = ?, plan_key = ?, custom_days = ?, custom_token_limit = ?, discount_mode = ?, discount_value = ?, offer_unit = ?, offer_amount = ?, bonus_target = ?, bonus_percent = ?, bonus_duration_unit = ?, bonus_duration_value = ?, reward_cents = ?, reward_tokens = ?, max_uses = ?, expires_at = ?, note = ?, status = ?
        WHERE id = ?`,
@@ -462,18 +469,17 @@ export function updatePromoCode(
       promoId,
     )
   } catch (reason) {
-    const msg = reason instanceof Error ? reason.message : ''
-    if (msg.includes('UNIQUE')) throw new Error('Promo code already exists')
+    if (isUniqueConstraintError(reason)) throw new Error('Promo code already exists')
     throw reason
   }
 
   return rowFromDb(
-    db.prepare(`SELECT * FROM promo_codes WHERE id = ?`).get(promoId) as Record<string, unknown>,
+    (await db.prepare(`SELECT * FROM promo_codes WHERE id = ?`).get(promoId)) as Record<string, unknown>,
   )
 }
 
-export function deletePromoCode(promoId: string) {
-  const result = db.prepare(`DELETE FROM promo_codes WHERE id = ?`).run(promoId)
+export async function deletePromoCode(promoId: string) {
+  const result = await db.prepare(`DELETE FROM promo_codes WHERE id = ?`).run(promoId)
   return result.changes > 0
 }
 
@@ -492,20 +498,20 @@ export type RedeemPromoResult = {
   redeemedAt: string
 }
 
-export function redeemPromoCode(input: {
+export async function redeemPromoCode(input: {
   userId: string
   code: string
-}): RedeemPromoResult {
+}): Promise<RedeemPromoResult> {
   const code = normalizePromoCode(input.code)
   validatePromoCodeFormat(code)
 
-  const tx = db.transaction(() => {
-    const promoRaw = db
+  return db.transaction(async () => {
+    const promoRaw = (await db
       .prepare(
         `SELECT * FROM promo_codes WHERE code = ?`,
       )
-      .get(code) as Record<string, unknown> | undefined
-    const promo = promoRaw ? rowFromDb(promoRaw) : null
+      .get(code)) as Record<string, unknown> | undefined
+    const promo = promoRaw ? await rowFromDb(promoRaw) : null
 
     if (!promo) throw new Error('Invalid promo code')
     if (promo.status === 'disabled') throw new Error('This promo code is disabled')
@@ -516,13 +522,13 @@ export function redeemPromoCode(input: {
       throw new Error('This promo code has expired')
     }
 
-    const already = db
+    const already = await db
       .prepare(`SELECT 1 AS ok FROM promo_redemptions WHERE promo_id = ? AND user_id = ?`)
       .get(promo.id, input.userId)
     if (already) throw new Error('You already redeemed this promo code')
 
     if (promo.type === 'free_reset') {
-      const activeSub = getActiveSubscription(input.userId)
+      const activeSub = await getActiveSubscription(input.userId)
       if (activeSub) {
         throw new Error(
           'This promo code cannot be redeemed while you have an active subscription. You can redeem it once your subscription expires.',
@@ -534,7 +540,7 @@ export function redeemPromoCode(input: {
     const when = nowDate.toISOString()
     const whenUtc = formatUtcSeconds(nowDate)
 
-    const updated = db
+    const updated = await db
       .prepare(
         `UPDATE promo_codes
          SET used_count = used_count + 1,
@@ -547,7 +553,7 @@ export function redeemPromoCode(input: {
     if (!updated.changes) throw new Error('This code has already been redeemed')
 
     // Fetch user details for audit trail
-    const userRow = db.prepare('SELECT email FROM users WHERE id = ?').get(input.userId) as { email?: string } | undefined
+    const userRow = (await db.prepare('SELECT email FROM users WHERE id = ?').get(input.userId)) as { email?: string } | undefined
     const userEmail = userRow?.email || input.userId
 
     if (promo.type === 'topup_bonus') {
@@ -558,7 +564,7 @@ export function redeemPromoCode(input: {
       if (percent < 1 || durationValue < 1) {
         throw new Error('This bonus promo is misconfigured')
       }
-      const granted = grantUserPromoBonus({
+      const granted = await grantUserPromoBonus({
         userId: input.userId,
         promoId: promo.id,
         target,
@@ -566,11 +572,11 @@ export function redeemPromoCode(input: {
         durationUnit,
         durationValue,
       })
-      db.prepare(
+      await db.prepare(
         `INSERT INTO promo_redemptions (promo_id, user_id, tokens, usd_cents, created_at)
          VALUES (?, ?, 0, 0, ?)`,
       ).run(promo.id, input.userId, when)
-      db.prepare(
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'voucher.redeemed', ?, ?, ?)`,
       ).run(
@@ -613,7 +619,7 @@ export function redeemPromoCode(input: {
       if (!mode || !unit || value < 1 || amount < 1) {
         throw new Error('This offer is misconfigured')
       }
-      const granted = grantSubscriptionOffer({
+      const granted = await grantSubscriptionOffer({
         userId: input.userId,
         promoId: promo.id,
         mode,
@@ -621,11 +627,11 @@ export function redeemPromoCode(input: {
         unit,
         amount,
       })
-      db.prepare(
+      await db.prepare(
         `INSERT INTO promo_redemptions (promo_id, user_id, tokens, usd_cents, created_at)
          VALUES (?, ?, 0, 0, ?)`,
       ).run(promo.id, input.userId, when)
-      db.prepare(
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'voucher.redeemed', ?, ?, ?)`,
       ).run(
@@ -659,14 +665,14 @@ export function redeemPromoCode(input: {
     }
 
     if (promo.type === 'free_reset') {
-      resetFreeTierDailyUsage(input.userId)
+      await resetFreeTierDailyUsage(input.userId)
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO promo_redemptions (promo_id, user_id, tokens, usd_cents, created_at)
          VALUES (?, ?, 0, 0, ?)`,
       ).run(promo.id, input.userId, when)
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'voucher.redeemed', ?, ?, ?)`,
       ).run(
@@ -706,7 +712,7 @@ export function redeemPromoCode(input: {
         const days = Math.max(1, promo.custom_days ?? 1)
         const tokenLimit = Math.max(1, promo.custom_token_limit ?? 1)
         planLabel = `${days} day${days === 1 ? '' : 's'} (${formatTokenCount(tokenLimit)})`
-        activation = activateSubscription({
+        activation = await activateSubscription({
           userId: input.userId,
           planKey: 'custom',
           planLabel,
@@ -719,10 +725,10 @@ export function redeemPromoCode(input: {
         grantedTokens = tokenLimit
       } else {
         const planKey = promo.plan_key as SubscriptionPlanKey
-        const plan = planKey ? getSubscriptionPlan(planKey) : null
+        const plan = planKey ? await getSubscriptionPlan(planKey) : null
         if (!plan) throw new Error('Subscription plan for this promo is no longer available')
         planLabel = plan.label
-        activation = activateSubscription({
+        activation = await activateSubscription({
           userId: input.userId,
           planKey: plan.key,
           source: 'promo',
@@ -732,12 +738,12 @@ export function redeemPromoCode(input: {
         grantedTokens = activation.subscription.tokenLimit
       }
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO promo_redemptions (promo_id, user_id, tokens, usd_cents, created_at)
          VALUES (?, ?, ?, 0, ?)`,
       ).run(promo.id, input.userId, grantedTokens, when)
 
-      db.prepare(
+      await db.prepare(
         `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
          VALUES (?, ?, 'voucher.redeemed', ?, ?, ?)`,
       ).run(
@@ -771,16 +777,16 @@ export function redeemPromoCode(input: {
     }
 
     const rewardTokens = tokensFromUsdCents(promo.reward_cents)
-    db.prepare(
+    await db.prepare(
       `INSERT INTO promo_redemptions (promo_id, user_id, tokens, usd_cents, created_at)
        VALUES (?, ?, ?, ?, ?)`,
     ).run(promo.id, input.userId, rewardTokens, promo.reward_cents, when)
 
-    db.prepare(`UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?`).run(
+    await db.prepare(`UPDATE users SET balance_tokens = balance_tokens + ? WHERE id = ?`).run(
       rewardTokens,
       input.userId,
     )
-    db.prepare(
+    await db.prepare(
       `INSERT INTO balance_transactions
         (id, user_id, type, amount_cents, amount_tokens, note, status, created_at)
        VALUES (?, ?, 'promo_credit', ?, ?, ?, 'completed', ?)`,
@@ -793,7 +799,7 @@ export function redeemPromoCode(input: {
       when,
     )
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO audit_logs (id, actor_email, action, target, metadata_json, created_at)
        VALUES (?, ?, 'voucher.redeemed', ?, ?, ?)`,
     ).run(
@@ -823,8 +829,5 @@ export function redeemPromoCode(input: {
       extended: false,
       redeemedAt: whenUtc,
     }
-  })
-
-  const result = tx.immediate()
-  return result
+  })()
 }

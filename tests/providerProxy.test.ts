@@ -52,15 +52,15 @@ test('an unusable proxy index is rejected instead of silently going direct', () 
   assert.throws(() => dispatcherForProxyIndex(99), /Provider proxy #99 is not configured/)
 })
 
-test('only APInex keys can be created, and only one at a time', () => {
-  assert.throws(
-    () => createProviderKey({ provider: 'other', email: 'other@example.test', secret: 'other-secret' }),
+test('only APInex keys can be created, and only one at a time', async () => {
+  await assert.rejects(
+    async () => await createProviderKey({ provider: 'other', email: 'other@example.test', secret: 'other-secret' }),
     /only APInex is supported/,
   )
-  const keyId = createProviderKey({ provider: 'apinex', email: 'one@example.test', secret: 'apinex-secret-one' })
+  const keyId = await createProviderKey({ provider: 'apinex', email: 'one@example.test', secret: 'apinex-secret-one' })
   assert.ok(keyId)
-  assert.throws(
-    () => createProviderKey({ provider: 'apinex', email: 'two@example.test', secret: 'apinex-secret-two' }),
+  await assert.rejects(
+    async () => await createProviderKey({ provider: 'apinex', email: 'two@example.test', secret: 'apinex-secret-two' }),
     /Only 1 APInex provider key is allowed/,
   )
 })

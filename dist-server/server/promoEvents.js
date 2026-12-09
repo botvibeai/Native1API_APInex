@@ -1,46 +1,16 @@
 import { db, nowIso } from './db.js';
 const EVENT_ID = 'current';
 const COOLDOWN_MS = Math.max(1_000, Number(process.env.PROMO_EVENT_COOLDOWN_MS || 120_000));
-let ready = false;
-export function ensurePromoEventTables() {
-    if (ready || process.env.STATS_WORKER === '1')
-        return;
-    db.exec(`
-    CREATE TABLE IF NOT EXISTS promo_events (
-      id TEXT PRIMARY KEY,
-      starts_at TEXT NOT NULL,
-      ends_at TEXT NOT NULL,
-      token_limit INTEGER NOT NULL,
-      tokens_used INTEGER NOT NULL DEFAULT 0,
-      min_topup_cents INTEGER NOT NULL,
-      cooldown_until TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS promo_event_models (
-      event_id TEXT NOT NULL,
-      model_id TEXT NOT NULL,
-      discount_pct INTEGER NOT NULL,
-      PRIMARY KEY (event_id, model_id)
-    );
-    CREATE TABLE IF NOT EXISTS promo_event_qualifications (
-      event_id TEXT NOT NULL,
-      user_id TEXT NOT NULL,
-      topup_cents INTEGER NOT NULL,
-      qualified_at TEXT NOT NULL,
-      PRIMARY KEY (event_id, user_id)
-    );
-  `);
-    ready = true;
+export async function ensurePromoEventTables() {
+    // Schema is created idempotently during bootstrap (src/db/index.ts & server/db.ts).
 }
-function loadEvent() {
-    ensurePromoEventTables();
-    return db.prepare(`SELECT * FROM promo_events WHERE id = ?`).get(EVENT_ID);
+async function loadEvent() {
+    return (await db.prepare(`SELECT * FROM promo_events WHERE id = ?`).get(EVENT_ID));
 }
-function loadModels(eventId) {
-    return db
+async function loadModels(eventId) {
+    return (await db
         .prepare(`SELECT model_id, discount_pct FROM promo_event_models WHERE event_id = ? ORDER BY model_id ASC`)
-        .all(eventId);
+        .all(eventId));
 }
 function modelAliases(modelId) {
     const id = modelId.trim();
@@ -57,8 +27,8 @@ function discountFor(modelId, models) {
         return null;
     return Math.min(100, pct);
 }
-export function syncPromoPhase(row) {
-    const event = row === undefined ? loadEvent() : row;
+export async function syncPromoPhase(row) {
+    const event = row === undefined ? await loadEvent() : row;
     if (!event)
         return 'off';
     const now = Date.now();
@@ -75,25 +45,25 @@ export function syncPromoPhase(row) {
         return 'upcoming';
     if (now >= end || event.tokens_used >= event.token_limit) {
         const until = new Date(now + COOLDOWN_MS).toISOString();
-        db.prepare(`UPDATE promo_events SET cooldown_until = ?, updated_at = ? WHERE id = ? AND cooldown_until IS NULL`).run(until, nowIso(), event.id);
+        await db.prepare(`UPDATE promo_events SET cooldown_until = ?, updated_at = ? WHERE id = ? AND cooldown_until IS NULL`).run(until, nowIso(), event.id);
         event.cooldown_until = until;
         return 'cooldown';
     }
     return 'live';
 }
-function qualified(userId, eventId) {
-    const row = db
+async function qualified(userId, eventId) {
+    const row = (await db
         .prepare(`SELECT 1 AS ok FROM promo_event_qualifications WHERE event_id = ? AND user_id = ?`)
-        .get(eventId, userId);
+        .get(eventId, userId));
     return Boolean(row);
 }
-export function noteQualifyingTopup(userId) {
-    const event = loadEvent();
+export async function noteQualifyingTopup(userId) {
+    const event = await loadEvent();
     if (!event || !userId)
         return;
-    if (syncPromoPhase(event) !== 'live')
+    if ((await syncPromoPhase(event)) !== 'live')
         return;
-    const sum = db
+    const sum = (await db
         .prepare(`SELECT COALESCE(SUM(amount_cents), 0) AS cents
        FROM balance_transactions
        WHERE user_id = ?
@@ -102,11 +72,11 @@ export function noteQualifyingTopup(userId) {
          AND amount_cents > 0
          AND created_at >= ?
          AND created_at < ?`)
-        .get(userId, event.starts_at, event.ends_at);
+        .get(userId, event.starts_at, event.ends_at));
     const cents = Math.max(0, Math.round(Number(sum?.cents ?? 0)));
     if (cents < event.min_topup_cents)
         return;
-    db.prepare(`INSERT INTO promo_event_qualifications (event_id, user_id, topup_cents, qualified_at)
+    await db.prepare(`INSERT INTO promo_event_qualifications (event_id, user_id, topup_cents, qualified_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(event_id, user_id) DO UPDATE SET topup_cents = excluded.topup_cents`).run(event.id, userId, cents, nowIso());
 }
@@ -121,13 +91,13 @@ export function discountedTokenCost(fullCost, discountPct) {
         return full;
     return Math.max(0, Math.ceil((full * (100 - pct)) / 100));
 }
-export function promoBillingPlan(userId, modelId, inputUsd, outputUsd = inputUsd) {
-    const event = loadEvent();
+export async function promoBillingPlan(userId, modelId, inputUsd, outputUsd = inputUsd) {
+    const event = await loadEvent();
     if (!event)
         return { discountPct: 0 };
-    const models = loadModels(event.id);
+    const models = await loadModels(event.id);
     const pct = discountFor(modelId, models);
-    const phase = syncPromoPhase(event);
+    const phase = await syncPromoPhase(event);
     if (pct == null)
         return { discountPct: 0 };
     if (phase === 'cooldown') {
@@ -148,52 +118,53 @@ export function promoBillingPlan(userId, modelId, inputUsd, outputUsd = inputUsd
             block: `This limited-time discount has ended. Prices have changed. You can use this model again in ${wait} at the regular price of ${price} per 1M tokens.`,
         };
     }
-    if (phase !== 'live' || !qualified(userId, event.id))
+    if (phase !== 'live' || !(await qualified(userId, event.id)))
         return { discountPct: 0 };
     return { discountPct: pct };
 }
 /** Discount the dollar charge. The shared pool counts raw input + output tokens, with no weight. */
-export function applySettledPromoCost(userId, modelId, fullCost, rawTokens = fullCost) {
+export async function applySettledPromoCost(userId, modelId, fullCost, rawTokens = fullCost) {
     const full = Math.max(0, Math.floor(fullCost));
     const raw = Math.max(0, Math.floor(rawTokens));
-    const event = loadEvent();
+    const event = await loadEvent();
     if (!event)
         return full;
-    const pct = discountFor(modelId, loadModels(event.id));
+    const pct = discountFor(modelId, await loadModels(event.id));
     if (pct == null)
         return full;
-    if (syncPromoPhase(event) !== 'live')
+    if ((await syncPromoPhase(event)) !== 'live')
         return full;
-    if (!qualified(userId, event.id))
+    if (!(await qualified(userId, event.id)))
         return full;
     const charge = discountedTokenCost(full, pct);
     if (raw <= 0)
         return charge;
-    const tx = db.transaction(() => {
-        const fresh = loadEvent();
-        if (!fresh || syncPromoPhase(fresh) !== 'live')
+    const tx = db.transaction(async () => {
+        const fresh = await loadEvent();
+        if (!fresh || (await syncPromoPhase(fresh)) !== 'live')
             return full;
-        db.prepare(`UPDATE promo_events
+        await db.prepare(`UPDATE promo_events
        SET tokens_used = MIN(token_limit, tokens_used + ?), updated_at = ?
        WHERE id = ?`).run(raw, nowIso(), fresh.id);
-        const after = loadEvent();
+        const after = await loadEvent();
         if (after && after.tokens_used >= after.token_limit && !after.cooldown_until) {
-            syncPromoPhase(after);
+            await syncPromoPhase(after);
         }
         return charge;
     });
     return tx();
 }
-export function getPublicPromoEvent() {
-    const event = loadEvent();
+export async function getPublicPromoEvent() {
+    const event = await loadEvent();
     if (!event) {
         return { phase: 'off' };
     }
-    const phase = syncPromoPhase(event);
-    const models = loadModels(event.id).map((row) => {
-        const catalog = db
+    const phase = await syncPromoPhase(event);
+    const rows = await loadModels(event.id);
+    const models = await Promise.all(rows.map(async (row) => {
+        const catalog = (await db
             .prepare(`SELECT id, name, provider, COALESCE(input_price_micros, 0) AS input_price_micros, COALESCE(output_price_micros, 0) AS output_price_micros FROM model_catalog WHERE id = ?`)
-            .get(row.model_id);
+            .get(row.model_id));
         const free = !catalog || catalog.provider === 'Free' || catalog.id.startsWith('free/');
         const input = free ? 0 : Math.max(0, Number(catalog.input_price_micros) || 0) / 1_000_000;
         const storedOutput = free ? 0 : Math.max(0, Number(catalog.output_price_micros) || 0) / 1_000_000;
@@ -209,7 +180,7 @@ export function getPublicPromoEvent() {
             discountedPriceUsd: discount(input),
             discountedOutputPriceUsd: discount(output),
         };
-    });
+    }));
     return {
         phase,
         startsAt: event.starts_at,
@@ -222,43 +193,42 @@ export function getPublicPromoEvent() {
         models,
     };
 }
-export function liveDiscountMap(userId) {
-    const event = loadEvent();
+export async function liveDiscountMap(userId) {
+    const event = await loadEvent();
     const map = new Map();
-    if (!event || syncPromoPhase(event) !== 'live')
+    if (!event || (await syncPromoPhase(event)) !== 'live')
         return map;
-    if (!userId || !qualified(userId, event.id))
+    if (!userId || !(await qualified(userId, event.id)))
         return map;
-    for (const row of loadModels(event.id)) {
+    for (const row of await loadModels(event.id)) {
         const pct = Math.min(100, Math.max(1, Math.round(row.discount_pct)));
         for (const alias of modelAliases(row.model_id))
             map.set(alias, pct);
     }
     return map;
 }
-export function grantPromoAccess(email) {
-    ensurePromoEventTables();
-    const event = loadEvent();
+export async function grantPromoAccess(email) {
+    const event = await loadEvent();
     if (!event)
         throw new Error('Save an event first');
     const normalized = email.trim().toLowerCase();
     if (!normalized.includes('@'))
         throw new Error('Enter a user email');
-    const user = db.prepare(`SELECT id, email FROM users WHERE lower(email) = ?`).get(normalized);
+    const user = (await db.prepare(`SELECT id, email FROM users WHERE lower(email) = ?`).get(normalized));
     if (!user)
         throw new Error('No user with that email');
-    db.prepare(`INSERT INTO promo_event_qualifications (event_id, user_id, topup_cents, qualified_at)
+    await db.prepare(`INSERT INTO promo_event_qualifications (event_id, user_id, topup_cents, qualified_at)
      VALUES (?, ?, ?, ?)
      ON CONFLICT(event_id, user_id) DO UPDATE SET
-       topup_cents = MAX(topup_cents, excluded.topup_cents),
+       topup_cents = MAX(promo_event_qualifications.topup_cents, excluded.topup_cents),
        qualified_at = excluded.qualified_at`).run(event.id, user.id, event.min_topup_cents, nowIso());
     return { ok: true, email: user.email };
 }
-export function getAdminPromoEvent() {
-    const event = loadEvent();
-    const catalog = db
+export async function getAdminPromoEvent() {
+    const event = await loadEvent();
+    const catalog = (await db
         .prepare(`SELECT id, name, provider FROM model_catalog WHERE status = 'active' ORDER BY name ASC`)
-        .all();
+        .all());
     if (!event) {
         return {
             event: null,
@@ -267,7 +237,7 @@ export function getAdminPromoEvent() {
         };
     }
     return {
-        phase: syncPromoPhase(event),
+        phase: await syncPromoPhase(event),
         catalog,
         event: {
             startsAt: event.starts_at,
@@ -276,7 +246,7 @@ export function getAdminPromoEvent() {
             tokensUsed: event.tokens_used,
             minTopupUsd: event.min_topup_cents / 100,
             cooldownUntil: event.cooldown_until,
-            models: loadModels(event.id).map((row) => ({ modelId: row.model_id, discountPct: row.discount_pct })),
+            models: (await loadModels(event.id)).map((row) => ({ modelId: row.model_id, discountPct: row.discount_pct })),
         },
     };
 }
@@ -288,8 +258,7 @@ function parseUtc(value) {
         return null;
     return new Date(ms).toISOString();
 }
-export function saveAdminPromoEvent(body) {
-    ensurePromoEventTables();
+export async function saveAdminPromoEvent(body) {
     const startsAt = parseUtc(body.startsAt);
     const endsAt = parseUtc(body.endsAt);
     if (!startsAt || !endsAt)
@@ -320,7 +289,7 @@ export function saveAdminPromoEvent(body) {
             throw new Error('Every row needs a model');
         if (seen.has(modelId))
             throw new Error('Each model can only be added once');
-        const exists = db.prepare(`SELECT id FROM model_catalog WHERE id = ? AND status = 'active'`).get(modelId);
+        const exists = (await db.prepare(`SELECT id FROM model_catalog WHERE id = ? AND status = 'active'`).get(modelId));
         if (!exists)
             throw new Error(`Unknown model: ${modelId}`);
         if (!Number.isFinite(discountPct) || discountPct < 1 || discountPct > 100) {
@@ -330,30 +299,29 @@ export function saveAdminPromoEvent(body) {
         models.push({ modelId, discountPct });
     }
     const when = nowIso();
-    const existing = loadEvent();
+    const existing = await loadEvent();
     const stillOpen = Date.parse(endsAt) > Date.now() && tokensUsed < tokenLimit && Date.parse(startsAt) <= Date.now();
     const upcoming = Date.parse(startsAt) > Date.now();
     const cooldownUntil = stillOpen || upcoming ? null : existing?.cooldown_until ?? null;
-    const tx = db.transaction(() => {
+    await db.transaction(async () => {
         if (!existing) {
-            db.prepare(`INSERT INTO promo_events
+            await db.prepare(`INSERT INTO promo_events
           (id, starts_at, ends_at, token_limit, tokens_used, min_topup_cents, cooldown_until, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(EVENT_ID, startsAt, endsAt, tokenLimit, tokensUsed, minTopupCents, cooldownUntil, when, when);
         }
         else {
-            db.prepare(`UPDATE promo_events
+            await db.prepare(`UPDATE promo_events
          SET starts_at = ?, ends_at = ?, token_limit = ?, tokens_used = ?, min_topup_cents = ?,
              cooldown_until = ?, updated_at = ?
          WHERE id = ?`).run(startsAt, endsAt, tokenLimit, tokensUsed, minTopupCents, cooldownUntil, when, EVENT_ID);
         }
-        db.prepare(`DELETE FROM promo_event_models WHERE event_id = ?`).run(EVENT_ID);
+        await db.prepare(`DELETE FROM promo_event_models WHERE event_id = ?`).run(EVENT_ID);
         const insert = db.prepare(`INSERT INTO promo_event_models (event_id, model_id, discount_pct) VALUES (?, ?, ?)`);
         for (const model of models)
-            insert.run(EVENT_ID, model.modelId, model.discountPct);
+            await insert.run(EVENT_ID, model.modelId, model.discountPct);
         if (existing && existing.starts_at !== startsAt) {
-            db.prepare(`DELETE FROM promo_event_qualifications WHERE event_id = ?`).run(EVENT_ID);
+            await db.prepare(`DELETE FROM promo_event_qualifications WHERE event_id = ?`).run(EVENT_ID);
         }
-    });
-    tx();
+    })();
     return getAdminPromoEvent();
 }

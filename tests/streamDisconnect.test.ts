@@ -31,38 +31,38 @@ test('a missing socket reference does not mask an upstream failure', () => {
   assert.equal(isClientDisconnect(new Error('terminated'), undefined), false)
 })
 
-test('D18: mid-stream client disconnect settles actual usage against hold instead of 100% refund leak', () => {
+test('D18: mid-stream client disconnect settles actual usage against hold instead of 100% refund leak', async () => {
   const at = new Date().toISOString()
-  db.prepare(`DELETE FROM token_reservations WHERE user_id = 'u_stream_test'`).run()
-  db.prepare(`DELETE FROM api_keys WHERE user_id = 'u_stream_test'`).run()
-  db.prepare(`DELETE FROM users WHERE id = 'u_stream_test'`).run()
+  await db.prepare(`DELETE FROM token_reservations WHERE user_id = 'u_stream_test'`).run()
+  await db.prepare(`DELETE FROM api_keys WHERE user_id = 'u_stream_test'`).run()
+  await db.prepare(`DELETE FROM users WHERE id = 'u_stream_test'`).run()
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
      VALUES ('u_stream_test', 'Streamer', 'stream@example.invalid', 'free', 'active', 0, 5000, 0, ?)`,
   ).run(at)
-  db.prepare(
+  await db.prepare(
     `INSERT INTO api_keys (id, user_id, name, prefix, status, created_at, secret_hash, spent_tokens, spend_limit_tokens, reserved_tokens)
      VALUES ('k_stream_test', 'u_stream_test', 'Key', 'apx_stream', 'active', ?, 'hash', 0, 5000, 0)`,
   ).run(at)
 
   // Hold 1000 tokens for streaming completion
-  const reserve = tryReserveTokens({ userId: 'u_stream_test', apiKeyId: 'k_stream_test', amount: 1000 })
+  const reserve = await tryReserveTokens({ userId: 'u_stream_test', apiKeyId: 'k_stream_test', amount: 1000 })
   assert.equal(reserve.ok, true)
   if (!reserve.ok) return
 
-  const userDuringHold = db.prepare(`SELECT balance_tokens, reserved_tokens FROM users WHERE id = 'u_stream_test'`).get() as { balance_tokens: number; reserved_tokens: number }
+  const userDuringHold = await db.prepare(`SELECT balance_tokens, reserved_tokens FROM users WHERE id = 'u_stream_test'`).get() as { balance_tokens: number; reserved_tokens: number }
   assert.equal(userDuringHold.balance_tokens, 4000)
   assert.equal(userDuringHold.reserved_tokens, 1000)
 
   // Client disconnects mid-stream after 350 tokens streamed: settle hold with 350 actual usage
   const actualCostTokens = 350
-  const settleResult = settleReservation(reserve.reservationId, actualCostTokens)
+  const settleResult = await settleReservation(reserve.reservationId, actualCostTokens)
   assert.equal(settleResult.ok, true)
   assert.equal(settleResult.charged, 350)
   assert.equal(settleResult.refunded, 650)
 
-  const userAfterDisconnect = db.prepare(`SELECT balance_tokens, reserved_tokens FROM users WHERE id = 'u_stream_test'`).get() as { balance_tokens: number; reserved_tokens: number }
+  const userAfterDisconnect = await db.prepare(`SELECT balance_tokens, reserved_tokens FROM users WHERE id = 'u_stream_test'`).get() as { balance_tokens: number; reserved_tokens: number }
   assert.equal(userAfterDisconnect.balance_tokens, 4650) // 5000 - 350 = 4650
   assert.equal(userAfterDisconnect.reserved_tokens, 0)
 })

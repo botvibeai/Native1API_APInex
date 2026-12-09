@@ -2,38 +2,39 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { db, getSetting, setSetting } from '../server/db.js'
-import { ensureUpstreamAndPricing } from '../server/seed.js'
+import { ensureDefaultModels, ensureUpstreamAndPricing } from '../server/seed.js'
 import { siteBaseUrl } from '../server/googleAuth.js'
 
-test('updating PRICE_MULTIPLIER updates persisted setting and rescales model_catalog prices without double-scaling', () => {
+test('updating PRICE_MULTIPLIER updates persisted setting and rescales model_catalog prices without double-scaling', async () => {
   const prevEnv = process.env.PRICE_MULTIPLIER
   try {
     // Baseline at 2.0x
-    setSetting('price_multiplier', '2')
-    setSetting('price_multiplier_env_synced', '2')
+    await setSetting('price_multiplier', '2')
+    await setSetting('price_multiplier_env_synced', '2')
     process.env.PRICE_MULTIPLIER = '2'
-    ensureUpstreamAndPricing()
+    await ensureDefaultModels()
+    await ensureUpstreamAndPricing()
 
-    const before = db
+    const before = await db
       .prepare("SELECT input_price_micros, output_price_micros FROM model_catalog WHERE id = 'deepseek-v4-pro'")
       .get() as { input_price_micros: number; output_price_micros: number } | undefined
     assert.ok(before, 'Expected deepseek-v4-pro in seeded catalog')
 
     // Raise PRICE_MULTIPLIER to 3.0x
     process.env.PRICE_MULTIPLIER = '3'
-    ensureUpstreamAndPricing()
+    await ensureUpstreamAndPricing()
 
-    assert.equal(getSetting('price_multiplier'), '3')
-    assert.equal(getSetting('price_multiplier_env_synced'), '3')
+    assert.equal(await getSetting('price_multiplier'), '3')
+    assert.equal(await getSetting('price_multiplier_env_synced'), '3')
 
-    const after = db
+    const after = await db
       .prepare("SELECT input_price_micros, output_price_micros FROM model_catalog WHERE id = 'deepseek-v4-pro'")
       .get() as { input_price_micros: number; output_price_micros: number }
     // Base APINEX_CATALOG_DEFAULTS['deepseek-v4-pro'].dollarsPer1M = 0.07 -> 0.07 * 3 * 1_000_000 = 210000
     assert.equal(after.input_price_micros, 210_000)
 
     // Free models remain $0
-    const freeModel = db
+    const freeModel = await db
       .prepare("SELECT input_price_micros, output_price_micros FROM model_catalog WHERE id = 'free/glm-5.3-flash'")
       .get() as { input_price_micros: number; output_price_micros: number } | undefined
     if (freeModel) {
@@ -42,9 +43,9 @@ test('updating PRICE_MULTIPLIER updates persisted setting and rescales model_cat
     }
 
     // Re-running with same multiplier must not overwrite subsequent manual admin changes
-    db.prepare("UPDATE model_catalog SET input_price_micros = 999999 WHERE id = 'deepseek-v4-pro'").run()
-    ensureUpstreamAndPricing()
-    const unchanged = db
+    await db.prepare("UPDATE model_catalog SET input_price_micros = 999999 WHERE id = 'deepseek-v4-pro'").run()
+    await ensureUpstreamAndPricing()
+    const unchanged = await db
       .prepare("SELECT input_price_micros FROM model_catalog WHERE id = 'deepseek-v4-pro'")
       .get() as { input_price_micros: number }
     assert.equal(unchanged.input_price_micros, 999_999)

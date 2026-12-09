@@ -10,10 +10,10 @@ function readJson(filename) {
     return JSON.parse(readFileSync(path, 'utf8'));
 }
 /** Imports provider keys from providers.json. Models are added only from the admin. */
-export function importCatalogFiles() {
-    importProviders();
+export async function importCatalogFiles() {
+    await importProviders();
 }
-function importProviders() {
+async function importProviders() {
     const payload = readJson('providers.json');
     if (!payload?.providers?.length)
         return;
@@ -25,7 +25,7 @@ function importProviders() {
      SET provider = ?, email = ?, secret_hint = ?, status = ?, priority = ?, proxy_index = ?, meta_json = ?
      WHERE secret = ?`);
     let added = 0;
-    db.transaction(() => {
+    await db.transaction(async () => {
         for (const row of payload.providers ?? []) {
             const provider = String(row.provider ?? '').trim().toLowerCase();
             const secret = String(row.secret ?? '').trim();
@@ -36,17 +36,19 @@ function importProviders() {
                 ? String(row.status)
                 : 'pending';
             const priority = Number.isFinite(Number(row.priority)) ? Math.round(Number(row.priority)) : 100;
-            const proxyIndex = row.proxyIndex == null || !Number.isFinite(Number(row.proxyIndex)) ? null : Math.round(Number(row.proxyIndex));
+            const proxyIndex = row.proxyIndex == null || !Number.isFinite(Number(row.proxyIndex))
+                ? null
+                : Math.round(Number(row.proxyIndex));
             const meta = {
                 ...(row.meta && typeof row.meta === 'object' ? row.meta : {}),
                 cookies: Array.isArray(row.cookies) && row.cookies.length ? row.cookies : undefined,
             };
-            const existing = db.prepare(`SELECT id FROM provider_keys WHERE secret = ?`).get(secret);
+            const existing = (await db.prepare(`SELECT id FROM provider_keys WHERE secret = ?`).get(secret));
             if (existing) {
-                update.run(provider, email || provider, secretHint(secret), status, priority, proxyIndex, JSON.stringify(meta), secret);
+                await update.run(provider, email || provider, secretHint(secret), status, priority, proxyIndex, JSON.stringify(meta), secret);
                 continue;
             }
-            insert.run(id('pkey'), provider, email || provider, secret, secretHint(secret), status, priority, proxyIndex, JSON.stringify(meta), nowIso());
+            await insert.run(id('pkey'), provider, email || provider, secret, secretHint(secret), status, priority, proxyIndex, JSON.stringify(meta), nowIso());
             added += 1;
         }
     })();

@@ -66,48 +66,48 @@ export function verifyPassword(password: string, stored: string) {
   return expected.length === hash.length && timingSafeEqual(expected, hash)
 }
 
-export function createAdminSession(adminId: string) {
+export async function createAdminSession(adminId: string) {
   const sessionId = randomBytes(32).toString('hex')
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString()
-  db.prepare(
-    'INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
-  ).run(sessionId, adminId, expiresAt, nowIso())
+  await db
+    .prepare('INSERT INTO sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(sessionId, adminId, expiresAt, nowIso())
   return { sessionId, expiresAt }
 }
 
-export function createUserSession(userId: string) {
+export async function createUserSession(userId: string) {
   const sessionId = randomBytes(32).toString('hex')
   const expiresAt = new Date(Date.now() + USER_SESSION_TTL_MS).toISOString()
-  db.prepare(
-    'INSERT INTO user_sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
-  ).run(sessionId, userId, expiresAt, nowIso())
+  await db
+    .prepare('INSERT INTO user_sessions (id, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)')
+    .run(sessionId, userId, expiresAt, nowIso())
   return { sessionId, expiresAt }
 }
 
-export function destroyAdminSession(sessionId: string) {
-  db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
+export async function destroyAdminSession(sessionId: string) {
+  await db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId)
 }
 
-export function destroyUserSession(sessionId: string) {
-  db.prepare('DELETE FROM user_sessions WHERE id = ?').run(sessionId)
+export async function destroyUserSession(sessionId: string) {
+  await db.prepare('DELETE FROM user_sessions WHERE id = ?').run(sessionId)
 }
 
-export function getAdminSessionUser(request: FastifyRequest) {
+export async function getAdminSessionUser(request: FastifyRequest) {
   const sessionId = request.cookies[ADMIN_SESSION_COOKIE]
   if (!sessionId) return null
-  const session = db
+  const session = (await db
     .prepare(`
       SELECT s.id, s.expires_at, u.id AS user_id, u.email, u.role
       FROM sessions s
       JOIN admin_users u ON u.id = s.user_id
       WHERE s.id = ?
     `)
-    .get(sessionId) as
+    .get(sessionId)) as
     | { id: string; expires_at: string; user_id: string; email: string; role: string }
     | undefined
 
   if (!session || Date.parse(session.expires_at) <= Date.now()) {
-    destroyAdminSession(sessionId)
+    await destroyAdminSession(sessionId)
     return null
   }
 
@@ -144,10 +144,10 @@ function readCustomerSessionId(request: FastifyRequest) {
   return null
 }
 
-export function getCustomerSessionUser(request: FastifyRequest) {
+export async function getCustomerSessionUser(request: FastifyRequest) {
   const sessionId = readCustomerSessionId(request)
   if (!sessionId) return null
-  const session = db
+  const session = (await db
     .prepare(`
       SELECT s.id, s.expires_at,
              u.id AS user_id, u.email, u.name, u.plan, u.status, u.balance_tokens,
@@ -156,7 +156,7 @@ export function getCustomerSessionUser(request: FastifyRequest) {
       JOIN users u ON u.id = s.user_id
       WHERE s.id = ?
     `)
-    .get(sessionId) as
+    .get(sessionId)) as
     | {
         id: string
         expires_at: string
@@ -173,18 +173,18 @@ export function getCustomerSessionUser(request: FastifyRequest) {
     | undefined
 
   if (!session) {
-    destroyUserSession(sessionId)
+    await destroyUserSession(sessionId)
     return null
   }
 
   // Enforce session expiration
   if (session.expires_at && Date.parse(session.expires_at) <= Date.now()) {
-    destroyUserSession(sessionId)
+    await destroyUserSession(sessionId)
     return null
   }
 
   if (session.status === 'suspended' || session.status === 'pending') {
-    destroyUserSession(sessionId)
+    await destroyUserSession(sessionId)
     return null
   }
 

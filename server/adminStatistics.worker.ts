@@ -10,7 +10,7 @@ try {
   let data: unknown
   if (payload.kind === 'models') {
     const { buildModelUsageStats } = await import('./modelUsageStats.js')
-    data = buildModelUsageStats(input)
+    data = await buildModelUsageStats(input)
   } else {
     const { buildAdminStatistics } = await import('./adminStatistics.js')
     data = await buildAdminStatistics(input)

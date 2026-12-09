@@ -45,11 +45,11 @@ test('APInex provider is the primary upstream provider', () => {
   assert.equal(APINEX_BASE_URL, 'https://api.apinex.bond/v1')
 })
 
-test('enforces strict lock of at most 1 APInex provider key', () => {
+test('enforces strict lock of at most 1 APInex provider key', async () => {
   // Clear any existing keys for clean test
-  db.exec('DELETE FROM provider_keys')
+  await db.exec('DELETE FROM provider_keys')
 
-  const key1 = createProviderKey({
+  const key1 = await createProviderKey({
     provider: 'apinex',
     email: 'admin@apinex.bond',
     secret: 'sk-apinex-test-key-1',
@@ -57,9 +57,9 @@ test('enforces strict lock of at most 1 APInex provider key', () => {
   assert.ok(key1)
 
   // Adding second key should throw error due to 1-key limit lock
-  assert.throws(
-    () => {
-      createProviderKey({
+  await assert.rejects(
+    async () => {
+      await createProviderKey({
         provider: 'apinex',
         email: 'admin2@apinex.bond',
         secret: 'sk-apinex-test-key-2',
@@ -69,7 +69,7 @@ test('enforces strict lock of at most 1 APInex provider key', () => {
   )
 
   // Cleaning up
-  deleteProviderKey(key1)
+  await deleteProviderKey(key1)
 })
 
 test('Jev Group models (jev, subq, drex, gpt-6-luna-decisions) map to Jev Group, while free decision models stay in Free', () => {
@@ -152,12 +152,12 @@ test('calling a Decision model (paid Jev Group or free/jev-1.13) on /v1/chat/com
   const secretHash = createHash('sha256').update(rawSecret).digest('hex')
   const now = nowIso()
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
      VALUES (?, 'Decision Tester', ?, 'default', 'active', 1000, 10000000, 0, ?)`,
   ).run(userId, `${userId}@example.test`, now)
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO api_keys (id, user_id, name, prefix, secret_hash, secret, status, created_at)
      VALUES (?, ?, 'Test', 'sk-test', ?, ?, 'active', ?)`,
   ).run(keyId, userId, secretHash, rawSecret, now)
@@ -168,9 +168,9 @@ test('calling a Decision model (paid Jev Group or free/jev-1.13) on /v1/chat/com
       (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at, upstream_id, upstream_provider, token_weight, sort_order)
      VALUES (?, ?, ?, '64K', ?, 0, 'active', '[]', ?, ?, 'apinex', ?, 10)`,
   )
-  insertModel.run('jev-1.13', 'Jev Group', 'Jev 1.13', 42_000, now, 'jev-1.13', 0)
-  insertModel.run('free/jev-1.13', 'Free', 'Jev 1.13', 0, now, 'free/jev-1.13', 1)
-  insertModel.run('claude-opus-5.5', 'Claude', 'Claude Opus 5.5', 500_000, now, 'claude-opus-5.5', 0)
+  await insertModel.run('jev-1.13', 'Jev Group', 'Jev 1.13', 42_000, now, 'jev-1.13', 0)
+  await insertModel.run('free/jev-1.13', 'Free', 'Jev 1.13', 0, now, 'free/jev-1.13', 1)
+  await insertModel.run('claude-opus-5.5', 'Claude', 'Claude Opus 5.5', 500_000, now, 'claude-opus-5.5', 0)
 
   for (const modelId of ['jev-1.13', 'free/jev-1.13']) {
     for (const endpoint of ['/v1/chat/completions', '/v1/responses', '/v1/messages']) {
@@ -239,8 +239,8 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
     .persist()
 
   try {
-    db.exec('DELETE FROM provider_keys')
-    const pkey = createProviderKey({
+    await db.exec('DELETE FROM provider_keys')
+    const pkey = await createProviderKey({
       provider: 'apinex',
       email: 'upstream@apinex.bond',
       secret: 'sk-apx-live-upstream-key',
@@ -256,12 +256,12 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
     const now = nowIso()
 
     // Start user with $1.00 = 1,000,000 balance_tokens
-    db.prepare(
+    await db.prepare(
       `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
        VALUES (?, 'E2E Decision User', ?, 'default', 'active', 100, 1000000, 0, ?)`,
     ).run(userId, `${userId}@example.test`, now)
 
-    db.prepare(
+    await db.prepare(
       `INSERT INTO api_keys (id, user_id, name, prefix, secret_hash, secret, status, created_at)
        VALUES (?, ?, 'E2E Key', 'sk-e2e', ?, ?, 'active', ?)`,
     ).run(keyId, userId, secretHash, rawSecret, now)
@@ -271,11 +271,11 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
         (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at, upstream_id, upstream_provider, token_weight, sort_order)
        VALUES (?, ?, ?, '64K', ?, 0, 'active', '[]', ?, ?, 'apinex', ?, 10)`,
     )
-    insertModel.run('jev-1.13', 'Jev Group', 'Jev 1.13', 42_000, now, 'jev-1.13', 0)
-    insertModel.run('drex-v2.0', 'Jev Group', 'Drex 2.0', 40_000, now, 'drex-v2.0', 0)
-    insertModel.run('subq-snap-preview', 'Jev Group', 'SubQ Snap (Preview)', 50_000, now, 'subq-snap-preview', 0)
-    insertModel.run('gpt-6-luna-decisions', 'Jev Group', 'GPT-6 Luna (Decisions)', 100_000, now, 'gpt-6-luna-decisions', 0)
-    insertModel.run('free/jev-1.13', 'Free', 'Jev 1.13', 0, now, 'free/jev-1.13', 1)
+    await insertModel.run('jev-1.13', 'Jev Group', 'Jev 1.13', 42_000, now, 'jev-1.13', 0)
+    await insertModel.run('drex-v2.0', 'Jev Group', 'Drex 2.0', 40_000, now, 'drex-v2.0', 0)
+    await insertModel.run('subq-snap-preview', 'Jev Group', 'SubQ Snap (Preview)', 50_000, now, 'subq-snap-preview', 0)
+    await insertModel.run('gpt-6-luna-decisions', 'Jev Group', 'GPT-6 Luna (Decisions)', 100_000, now, 'gpt-6-luna-decisions', 0)
+    await insertModel.run('free/jev-1.13', 'Free', 'Jev 1.13', 0, now, 'free/jev-1.13', 1)
 
     // 1. Paid Jev Group model (jev-1.13 at $0.042/1M input, $0 output)
     const paidRes = await app.inject({
@@ -299,12 +299,12 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
 
     // 1,000 input tokens at $0.042/1M = $0.000042 = 42 wallet tokens (output is $0 -> 0 tokens)
     const balAfterPaid = (
-      db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(userId) as { balance_tokens: number }
+      (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(userId)) as { balance_tokens: number }
     ).balance_tokens
     assert.equal(balAfterPaid, 1_000_000 - 42)
 
     // 2. Free decision model (free/jev-1.13): should NOT deduct wallet balance, should deduct free tier tokens
-    const freeBefore = getFreeTierAccess(userId).used
+    const freeBefore = (await getFreeTierAccess(userId)).used
     const freeRes = await app.inject({
       method: 'POST',
       url: '/v1/decisions',
@@ -323,11 +323,11 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
     assert.equal(freeBody.answers?.is_safe?.noul, 0.99)
 
     const balAfterFree = (
-      db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(userId) as { balance_tokens: number }
+      (await db.prepare('SELECT balance_tokens FROM users WHERE id = ?').get(userId)) as { balance_tokens: number }
     ).balance_tokens
     assert.equal(balAfterFree, balAfterPaid, 'Free decision model must not charge USD wallet')
 
-    const freeAfter = getFreeTierAccess(userId).used
+    const freeAfter = (await getFreeTierAccess(userId)).used
     assert.equal(freeAfter - freeBefore, 1_200, 'Free decision model must meter against free allowance')
 
     // 3. Test drex-v2.0, subq-snap-preview, and gpt-6-luna-decisions on /v1/decisions
@@ -346,7 +346,7 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
       assert.equal(r.json().model, mId)
     }
 
-    deleteProviderKey(pkey)
+    await deleteProviderKey(pkey)
     await app.close()
   } finally {
     setGlobalDispatcher(prevDispatcher)
@@ -383,12 +383,12 @@ test('separate /v1/balance, /v1/subscription, and /v1/rpm endpoints return clean
   const now = nowIso()
 
   // $12.50 = 12,500,000 balance_tokens
-  db.prepare(
+  await db.prepare(
     `INSERT INTO users (id, name, email, plan, status, balance_cents, balance_tokens, requests, created_at)
      VALUES (?, 'Status User', ?, 'default', 'active', 1250, 12500000, 0, ?)`,
   ).run(userId, `${userId}@example.test`, now)
 
-  db.prepare(
+  await db.prepare(
     `INSERT INTO api_keys (id, user_id, name, prefix, secret_hash, secret, spend_limit_tokens, spent_tokens, status, created_at)
      VALUES (?, ?, 'Status Key', 'sk-stat', ?, ?, 5000000, 1000000, 'active', ?)`,
   ).run(keyId, userId, secretHash, rawSecret, now)
@@ -425,7 +425,7 @@ test('separate /v1/balance, /v1/subscription, and /v1/rpm endpoints return clean
   assert.ok(subFree.token_limit > 0)
   assert.ok(subFree.resets_at_utc)
 
-  activateSubscription({ userId, planKey: 'day1', source: 'admin' })
+  await activateSubscription({ userId, planKey: 'day1', source: 'admin' })
   const subPaidRes = await app.inject({
     method: 'GET',
     url: '/v1/subscription',
@@ -454,7 +454,7 @@ test('separate /v1/balance, /v1/subscription, and /v1/rpm endpoints return clean
   assert.equal(rpmFree.plan, 'free')
   assert.equal(rpmFree.source, 'free')
 
-  setUserRpmGrant(userId, 120, 'test grant')
+  await setUserRpmGrant(userId, 120, 'test grant')
   const rpmGrantRes = await app.inject({
     method: 'GET',
     url: '/v1/rpm',

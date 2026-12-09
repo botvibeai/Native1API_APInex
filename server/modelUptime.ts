@@ -54,39 +54,40 @@ function hourKey(date: Date) {
   return date.toISOString().slice(0, 13)
 }
 
-export function buildModelUptime(now = new Date()) {
+export async function buildModelUptime(now = new Date()) {
   const end = hourStart(now)
   const start = new Date(end.getTime() - (UPTIME_HOURS - 1) * 3_600_000)
   const slots = Array.from({ length: UPTIME_HOURS }, (_, index) => new Date(start.getTime() + index * 3_600_000))
 
-  const models = db
-    .prepare(
-      `SELECT id, provider, name, COALESCE(sort_order, 0) AS sort_order
-       FROM model_catalog
-       WHERE status = 'active'
-       ORDER BY provider ASC, sort_order ASC, name ASC`,
-    )
-    .all() as Array<{ id: string; provider: string; name: string; sort_order: number }>
-
-  const rows = db
-    .prepare(
-      `SELECT e.model_id AS model_id,
-              substr(e.created_at, 1, 13) AS hour_key,
-              COUNT(*) AS total,
-              SUM(CASE WHEN e.status = 'ok' THEN 1 ELSE 0 END) AS ok,
-              AVG(CASE WHEN e.status = 'ok' THEN e.latency_ms END) AS avg_latency_ms
-       FROM usage_events e
-       INNER JOIN model_catalog m ON m.id = e.model_id AND m.status = 'active'
-       WHERE e.created_at >= ?
-       GROUP BY e.model_id, hour_key`,
-    )
-    .all(start.toISOString()) as Array<{
-    model_id: string
-    hour_key: string
-    total: number
-    ok: number
-    avg_latency_ms: number | null
-  }>
+  const [models, rows] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, provider, name, COALESCE(sort_order, 0) AS sort_order
+         FROM model_catalog
+         WHERE status = 'active'
+         ORDER BY provider ASC, sort_order ASC, name ASC`,
+      )
+      .all() as Promise<Array<{ id: string; provider: string; name: string; sort_order: number }>>,
+    db
+      .prepare(
+        `SELECT e.model_id AS model_id,
+                substr(e.created_at, 1, 13) AS hour_key,
+                COUNT(*) AS total,
+                SUM(CASE WHEN e.status = 'ok' THEN 1 ELSE 0 END) AS ok,
+                AVG(CASE WHEN e.status = 'ok' THEN e.latency_ms END) AS avg_latency_ms
+         FROM usage_events e
+         INNER JOIN model_catalog m ON m.id = e.model_id AND m.status = 'active'
+         WHERE e.created_at >= ?
+         GROUP BY e.model_id, hour_key`,
+      )
+      .all(start.toISOString()) as Promise<Array<{
+      model_id: string
+      hour_key: string
+      total: number
+      ok: number
+      avg_latency_ms: number | null
+    }>>,
+  ])
 
   const byModel = new Map<string, Map<string, { total: number; ok: number; avgLatencyMs: number | null }>>()
   for (const row of rows) {
