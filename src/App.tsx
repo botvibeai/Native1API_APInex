@@ -20,6 +20,7 @@ import { Models } from './pages/Models'
 import { Subscriptions } from './pages/Subscriptions'
 import { Playground } from './pages/Playground'
 import { Rpm } from './pages/Rpm'
+import { GenkitPlayground } from './pages/GenkitPlayground'
 
 const AdminAuth = lazy(() => import('./admin/AdminAuth').then((m) => ({ default: m.AdminAuth })))
 const AdminLayout = lazy(() => import('./admin/AdminLayout').then((m) => ({ default: m.AdminLayout })))
@@ -126,6 +127,7 @@ export default function App() {
             <Route path="billing" element={<Billing />} />
             <Route path="rpm" element={<Rpm />} />
             <Route path="playground" element={<Playground />} />
+            <Route path="genkit" element={<GenkitPlayground />} />
             <Route path="status" element={<StatusPage />} />
           </Route>
 

@@ -3808,5 +3808,27 @@ export async function registerRoutes(app: FastifyInstance) {
     return { logs: await db.prepare('SELECT * FROM audit_logs ORDER BY datetime(created_at) DESC').all() }
   })
 
+  app.post<{ Body: { prompt?: string; modelPreference?: string } }>(
+    '/api/genkit/flow',
+    async (request, reply) => {
+      const { gatewayAssistantFlow } = await import('./genkit.js')
+      const prompt = request.body?.prompt?.trim()
+      if (!prompt) {
+        return reply.code(400).send({ error: 'Prompt is required' })
+      }
+      try {
+        const result = await gatewayAssistantFlow({
+          prompt,
+          modelPreference: request.body?.modelPreference,
+        })
+        return { ok: true, result }
+      } catch (err) {
+        return reply.code(500).send({
+          error: err instanceof Error ? err.message : 'Genkit execution failed',
+        })
+      }
+    },
+  )
+
   await registerGatewayRoutes(app)
 }
