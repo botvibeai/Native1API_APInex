@@ -1,28 +1,16 @@
 # Changelog
 
-## 1.0.1 — 2026-11-29
+## 1.0.1 — 2026-12-16
 
 ### Changed
 
-- Position the project as an APInex-powered customer storefront and usage-accounting gateway, with explicit upstream, privacy, payment, and operator boundaries.
-- Declare Node.js `>=22.13.0 <23` and document reproducible `npm ci` setup; configure the admin password and Google OAuth before starting development servers.
-- Document the current Google-only, verified `gmail.com` customer-auth requirement instead of describing OAuth as an optional onboarding feature.
+- Rebranded storefront, developer documentation, metadata schemas, repository docs, and deployment guides to **Native1API** (`Native1API.com`).
+- Updated marketing and pricing calculator savings positioning to **up to 8× cheaper**.
+- Added Neon PostgreSQL (`DATABASE_URL`) persistence with automatic schema bootstrap and seeding alongside a local SQLite fallback for tests and local previews.
+- Preserved verified Google `@gmail.com` customer authentication and PayPal checkout / webhook processing.
 
 ### Added
 
-- Linux VPS deployment guide using Caddy HTTPS and systemd, including frontend serving, admin hostname restrictions, loopback ingress, persistent state, online SQLite backups, and stopped-service restore.
-- Contribution, support, and private security-reporting policies; safe public bug/feature forms.
-- Reproducible 1280 × 640 repository social card and repository presentation instructions.
-- Offline regression checks for runtime metadata, setup documentation, and social card dimensions.
-
-### Release boundaries and known limitations
-
-This release documents and packages the existing application; it does not change gateway routing, billing, authentication, or payment behavior.
-
-- Customer registration/login requires configured Google OAuth and verified consumer `gmail.com` accounts; password and Google Workspace/custom-domain login are unavailable.
-- No preconfigured automated payment processor is included. Operator integration is required; local credits do not fund upstream APInex access.
-- Models execute through APInex/upstream services, not locally. A self-hosted gateway is not an offline model runtime.
-- The production recipe is source-reviewed, not validated by a Linux deployment, TLS issuance, live customer OAuth, real generation, or backup/restore rehearsal.
-- Automated validation targets Node 22 on Ubuntu. Clean install/build checks on another OS do not expand that CI support matrix.
-- Repository social-preview upload remains a separate GitHub settings step; committing the PNG does not apply it.
-- Upstream availability, privacy obligations, hosting costs, and support remain separate from the MIT code license.
+- One-time API key secret reveal modal immediately after key generation, with verified persistence across customer sign-out and sign-in sessions.
+- End-to-end integration and API test suite covering gateway endpoints (`/v1/*`, `/api/*`), authentication flows, metadata/documentation schemas, and `Native1API.com` domain consistency.
+- Production VPS deployment guide (`docs/DEPLOYMENT.md`) using Caddy HTTPS and systemd.

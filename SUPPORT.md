@@ -1,29 +1,29 @@
 # Support
 
-APInexGate is open-source gateway software, not a managed hosting or payment service. Choose the channel for the system or account involved.
+Native1API (`Native1API.com`) provides the gateway storefront, API documentation, and operator console. Choose the right channel for the system or account involved.
 
 | Request | Where to go |
 | --- | --- |
-| Reproducible bug in APInexGate source | Search this repository's [issues](https://github.com/Apinex-AI/APInexGate/issues), then use the bug report form with a minimal synthetic reproduction. |
-| Gateway feature or documentation improvement | Use the feature request form; see [CONTRIBUTING.md](./CONTRIBUTING.md) for contributing changes. |
-| Suspected vulnerability or exposed secret | Use the private routes in [SECURITY.md](./SECURITY.md), never a public issue. |
-| APInex upstream account, key, model availability, upstream pricing, balance, or payment question | Use the support channels listed on [APInex's official site](https://apinex.bond), or its verified general contact, [info@apinex.bond](mailto:info@apinex.bond). |
-| A self-hosted storefront's login, balance, invoice, payment, refund, subscription, pricing, uptime, or privacy request | Contact the operator of that storefront using the contact details it publishes. APInex upstream support and repository maintainers cannot administer an independently operated gateway. |
+| API docs, quickstarts, and gateway endpoints | Review the [Native1API Documentation](https://native1api.com/docs) and [System Status](https://native1api.com/status). |
+| Account, balance, invoice, PayPal billing, subscription, or API key question | Contact Native1API support at [support@native1api.com](mailto:support@native1api.com). |
+| Suspected vulnerability or exposed secret | Use the private reporting route in [SECURITY.md](./SECURITY.md), never a public issue. |
+| Gateway feature or documentation improvement | Follow [CONTRIBUTING.md](./CONTRIBUTING.md) when submitting changes. |
+| Third-party upstream provider account or quota question | Use your configured upstream provider's admin/support portal managed in **Admin → Providers**. |
 
-The official email above is published in APInex's [Terms](https://apinex.bond/legal/terms) and [Privacy Policy](https://apinex.bond/legal/privacy). Repository configuration examples such as `support@example.com` or `info@localhost` are placeholders, not official support addresses. A self-hosted gateway's configured contact belongs to its operator, not necessarily APInex.
+The official support email above is published alongside Native1API's [Terms of Service](https://native1api.com/terms) and [Privacy Policy](https://native1api.com/privacy). Configuration examples such as `support@example.com` or `info@localhost` in sample templates are placeholders, not official support addresses.
 
 ## Safe public reports
 
-Public issues are for actionable software bugs and feature requests, not account support or private incidents. Include a version/commit, Node/npm versions, operating system, expected versus actual behavior, and short reproduction steps using synthetic data. Start with [README.md](./README.md) and check existing issues first.
+Public issues are for actionable software bugs and feature requests, not account support or private incidents. Include a version/commit, Node/npm versions, operating system, expected versus actual behavior, and short reproduction steps using synthetic data. Start with [README.md](./README.md) first.
 
-Never post credentials, API keys (including prefixes or partial keys), authorization headers, session cookies, billing/payment payloads, database dumps, or customer prompts, responses, or other content. This applies to issue text, code snippets, logs, screenshots, attachments, and linked files. Do not upload production logs or request/response dumps; reconstruct only the relevant error using a disposable local setup and synthetic inputs. If you cannot demonstrate the problem safely in public, use the relevant private channel instead.
+Never post credentials, API keys (including prefixes or partial keys), authorization headers, session cookies, billing/payment payloads, database dumps, or customer prompts, responses, or other content. This applies to issue text, code snippets, logs, screenshots, attachments, and linked files. Do not upload production logs or request/response dumps; reconstruct only the relevant error using a disposable local setup and synthetic inputs.
 
-## Self-hosting responsibilities
+## Operator responsibilities
 
-Gateway operators manage their own hosting, access control, secrets, backups, upgrades, incident response, and customer support. They set retail prices and margins and are responsible for payment integrations, crediting, refunds, and disputes. An upstream price or plan is not a guarantee of a self-hosted storefront's price or entitlement.
+Self-hosted gateway operators manage their own hosting, access control, secrets, backups, upgrades, incident response, and customer support. They configure retail prices, upstream provider keys, and payment credentials (`PAYPAL_*`, `DATABASE_URL`, `GOOGLE_*`) for their deployment.
 
-Operators must establish their own customer terms, privacy notices, retention/deletion practices, and applicable legal, tax, and payment compliance. APInex's service terms and privacy policy describe APInex's service; they do not automatically serve as the policies for an independent storefront. The MIT license does not supply a payment processor, a compliance certification, or an operations/support contract.
+Operators must publish accurate contact details and establish their own customer terms, privacy notices, retention practices, and compliance controls when operating an independent deployment.
 
 ## Expectations
 
-Repository support is best-effort. There is no guaranteed response time, fix date, uptime, or service-level agreement under the [MIT License](./LICENSE). Issues may be redirected when they concern an upstream account or an operator's deployment rather than a reproducible gateway defect. Any separately agreed commercial service terms are outside this repository's support policy.
+Repository documentation and source code are provided under the [MIT License](./LICENSE).

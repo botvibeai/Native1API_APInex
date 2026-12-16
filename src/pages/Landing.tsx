@@ -119,7 +119,8 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
     ? official.outputPer1M * millions
     : oursTotal * 3.5
   const officialAvg = (officialInput + officialOutput) / 2
-  const savingsMult = cheaperTimes(officialAvg, oursTotal)
+  const rawSavingsMult = cheaperTimes(officialAvg, oursTotal)
+  const savingsMult = rawSavingsMult != null ? Math.min(8, rawSavingsMult) : null
   const savingsPercent = officialAvg > 0 && oursTotal < officialAvg
     ? Math.round(((officialAvg - oursTotal) / officialAvg) * 100)
     : 0
@@ -403,7 +404,7 @@ export function Landing() {
           </h1>
 
           <p className="lp-hero-desc">
-            Outperforming traditional LLM gateways on speed and cost—one unified LLM gateway and AI gateway for over 50 AI models including Claude, DeepSeek, GPT, and Gemini up to 15× cheaper.
+            Outperforming traditional LLM gateways on speed and cost—one unified LLM gateway and AI gateway for over 50 AI models including Claude, DeepSeek, GPT, and Gemini up to 8× cheaper.
           </p>
 
           <div className="lp-metric-pill">
@@ -438,7 +439,7 @@ export function Landing() {
         <div style={{ textAlign: 'center', marginBottom: 48 }}>
           <span className="lp-duel-tag" style={{ display: 'inline-block', marginBottom: 12 }}>Prepaid USD Wallet &amp; Credit Packs</span>
           <h2 style={{ fontSize: '2.25rem', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.02em', marginBottom: 16 }}>
-            An LLM Gateway Up to 15× Cheaper Than Direct Pricing
+            An LLM Gateway Up to 8× Cheaper Than Direct Pricing
           </h2>
           <p style={{ maxWidth: 700, margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6 }}>
             Outperforming traditional LLM gateways on price and simplicity—access over 50 AI models, fund your USD wallet with PayPal, or redeem prepaid USD voucher codes on one unified AI gateway.
