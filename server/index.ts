@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import Fastify from 'fastify'
 import cookie from '@fastify/cookie'
+import compress from '@fastify/compress'
 import cors from '@fastify/cors'
 import { registerRoutes } from './routes.js'
 import { registerSecurityHeaders } from './securityHeaders.js'
@@ -311,6 +312,11 @@ await app.register(cors, {
   },
 })
 await app.register(cookie)
+await app.register(compress, {
+  global: true,
+  threshold: 1024,
+  encodings: ['br', 'gzip', 'deflate'],
+})
 registerSecurityHeaders(app)
 
 app.get('/health', async () => ({ ok: true, status: 'healthy', ts: new Date().toISOString() }))
@@ -339,6 +345,24 @@ if (!isProd || !hasDist) {
 
   app.get('/robots.txt', async (_req, reply) => {
     const p = resolve(process.cwd(), 'public/robots.txt')
+    if (existsSync(p)) {
+      reply.type('text/plain; charset=utf-8')
+      return reply.send(readFileSync(p, 'utf-8'))
+    }
+    return reply.code(404).send('Not Found')
+  })
+
+  app.get('/llms.txt', async (_req, reply) => {
+    const p = resolve(process.cwd(), 'public/llms.txt')
+    if (existsSync(p)) {
+      reply.type('text/plain; charset=utf-8')
+      return reply.send(readFileSync(p, 'utf-8'))
+    }
+    return reply.code(404).send('Not Found')
+  })
+
+  app.get('/llms-full.txt', async (_req, reply) => {
+    const p = resolve(process.cwd(), 'public/llms-full.txt')
     if (existsSync(p)) {
       reply.type('text/plain; charset=utf-8')
       return reply.send(readFileSync(p, 'utf-8'))
@@ -423,10 +447,13 @@ if (isProd) {
       wildcard: false,
       dotfiles: 'allow',
       setHeaders: (res, pathName) => {
-        if (pathName.includes('/assets/')) {
+        if (pathName.includes('/assets/') || /workbox-[^/]+\.js$/i.test(pathName)) {
           res.header('Cache-Control', 'public, max-age=31536000, immutable')
-        } else if (pathName.endsWith('.html')) {
+        } else if (pathName.endsWith('sw.js') || pathName.endsWith('registerSW.js') || pathName.endsWith('.html')) {
           res.header('Cache-Control', 'public, max-age=0, must-revalidate')
+        } else if (pathName.endsWith('.webmanifest')) {
+          res.header('Content-Type', 'application/manifest+json; charset=utf-8')
+          res.header('Cache-Control', 'public, max-age=3600')
         } else {
           res.header('Cache-Control', 'public, max-age=86400')
         }
@@ -514,7 +541,10 @@ if (isProd) {
       reqPath.startsWith('/assets/') ||
       reqPath.startsWith('/brand/') ||
       reqPath.startsWith('/fonts/') ||
-      /\.[a-z0-9]{1,8}$/i.test(reqPath)
+      reqPath === '/manifest.webmanifest' ||
+      reqPath === '/sw.js' ||
+      reqPath === '/registerSW.js' ||
+      /\.[a-z0-9]{1,16}$/i.test(reqPath)
     const accept = String(request.headers.accept ?? '*/*').toLowerCase()
     const wantsHtml = accept.includes('text/html') || accept.includes('*/*')
 

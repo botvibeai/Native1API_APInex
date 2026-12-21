@@ -25,6 +25,7 @@ const {
   siteBaseUrl,
 } = await import('../server/googleAuth.ts')
 const { resolveRouteSeo } = await import('../shared/seoRoutes.ts')
+const { applySeoToHtml } = await import('../server/seoHtml.ts')
 
 const readRepoFile = (relPath: string) =>
   readFileSync(new URL(`../${relPath}`, import.meta.url), 'utf8')
@@ -583,15 +584,22 @@ test('4. Documentation schemas, SEO metadata, well-known manifests, and sitemaps
 
   const robots = readRepoFile('public/robots.txt')
   assert.match(robots, /Sitemap: https:\/\/native1api\.com\/sitemap\.xml/)
-  assert.doesNotMatch(robots, /APInexGate|apinex\.bond/i)
+  assert.doesNotMatch(robots, /APInexGate|apinex\.bond|genkit/i)
 
   const llms = readRepoFile('public/llms.txt')
   const llmsFull = readRepoFile('public/llms-full.txt')
   for (const text of [llms, llmsFull]) {
     assert.match(text, /Native1API/)
     assert.match(text, /https:\/\/native1api\.com/)
-    assert.doesNotMatch(text, /APInexGate|apinex\.bond/i)
+    assert.match(text, /\/v1\/chat\/completions/)
+    assert.match(text, /\/v1\/messages/)
+    assert.match(text, /\/v1\/responses/)
+    assert.match(text, /\/v1\/decisions/)
+    assert.match(text, /\/v1\/models/)
+    assert.doesNotMatch(text, /APInexGate|apinex\.bond|genkit|n1-live-/i)
   }
+  assert.match(llmsFull, /Authorization: Bearer sk-\.\.\./)
+  assert.match(llmsFull, /x-api-key: sk-\.\.\./)
 
   // Validate route SEO & markdown documentation generators
   const docsRoutes = [
@@ -661,3 +669,115 @@ test('5. Landing 8x savings claim, calculator cap, and repository-wide rebrand c
     )
   }
 })
+
+test('6. Genkit is absent from customer UI and restricted to admin host/auth internally', async () => {
+  const appTsx = readRepoFile('src/App.tsx')
+  const layoutTsx = readRepoFile('src/components/Layout.tsx')
+  assert.doesNotMatch(appTsx, /GenkitPlayground|\/genkit|path="genkit"/i)
+  assert.doesNotMatch(layoutTsx, /\/genkit|Genkit AI/i)
+  assert.equal(existsSync(new URL('../src/pages/GenkitPlayground.tsx', import.meta.url)), false)
+
+  const app = await createTestApp()
+  try {
+    const publicFlow = await app.inject({
+      method: 'POST',
+      url: '/api/genkit/flow',
+      payload: { prompt: 'hello' },
+    })
+    assert.equal(publicFlow.statusCode, 404)
+
+    const storefrontAdminFlow = await app.inject({
+      method: 'POST',
+      url: '/api/admin/genkit/flow',
+      headers: { host: 'native1api.com' },
+      payload: { prompt: 'hello' },
+    })
+    assert.equal(storefrontAdminFlow.statusCode, 404)
+
+    const unauthAdminFlow = await app.inject({
+      method: 'POST',
+      url: '/api/admin/genkit/flow',
+      headers: { host: 'admin.native1api.com' },
+      payload: { prompt: 'hello' },
+    })
+    assert.equal(unauthAdminFlow.statusCode, 401)
+  } finally {
+    await app.close()
+  }
+})
+
+test('7. Non-401 session probe, /login noindex SEO/GEO tags, and branded Native1API PWA readiness', async () => {
+  const app = await createTestApp()
+  try {
+    // Anonymous /api/user/session returns 200 { authenticated: false, user: null } (fixes failing /login 401 audit)
+    const guestSession = await app.inject({ method: 'GET', url: '/api/user/session' })
+    assert.equal(guestSession.statusCode, 200)
+    assert.deepEqual(guestSession.json(), { authenticated: false, user: null })
+
+    // Direct /api/user/me still enforces 401 when unauthenticated
+    const guestMe = await app.inject({ method: 'GET', url: '/api/user/me' })
+    assert.equal(guestMe.statusCode, 401)
+
+    // Authenticated session returns authenticated: true and user info
+    const { userId } = await seedCustomerWithKey({ balanceTokens: 1_000_000 })
+    const session = await createUserSession(userId)
+    const authSession = await app.inject({
+      method: 'GET',
+      url: '/api/user/session',
+      headers: { cookie: `user_session=${session.sessionId}` },
+    })
+    assert.equal(authSession.statusCode, 200)
+    const body = authSession.json()
+    assert.equal(body.authenticated, true)
+    assert.equal(body.user.id, userId)
+  } finally {
+    await app.close()
+  }
+
+  // Verify /login, /register, and private console routes emit noindex, nofollow
+  const indexHtml = readRepoFile('index.html')
+  for (const noindexRoute of ['/login', '/register', '/overview', '/keys', '/billing']) {
+    const meta = resolveRouteSeo(noindexRoute)
+    assert.equal(meta.robots, 'noindex, nofollow', `Expected noindex, nofollow on ${noindexRoute}`)
+    const rendered = applySeoToHtml(indexHtml, noindexRoute)
+    assert.match(rendered, /<meta\s+name="robots"\s+content="noindex,\s*nofollow"\s*\/>/i)
+  }
+  for (const publicRoute of ['/', '/pricing', '/models', '/docs', '/status']) {
+    const meta = resolveRouteSeo(publicRoute)
+    assert.equal(meta.robots, undefined, `Public route ${publicRoute} must remain indexable`)
+    const rendered = applySeoToHtml(indexHtml, publicRoute)
+    assert.doesNotMatch(rendered, /<meta\s+name="robots"/i)
+  }
+
+  // Enriched GEO WebApplication publisher schema & theme-color
+  assert.match(indexHtml, /<meta name="theme-color" content="#1c1f24"/)
+  const ldJsonMatches = [...indexHtml.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+  const webAppSchema = JSON.parse(ldJsonMatches[0][1])
+  assert.equal(webAppSchema.url, 'https://native1api.com/')
+  assert.equal(webAppSchema.publisher['@type'], 'Organization')
+  assert.equal(webAppSchema.publisher.name, 'Native1API')
+
+  // Real PNG icons exist with valid PNG signatures
+  const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+  for (const icon of [
+    'public/pwa-192x192.png',
+    'public/pwa-512x512.png',
+    'public/pwa-maskable-512x512.png',
+    'public/apple-touch-icon.png',
+  ]) {
+    const buf = readFileSync(new URL(`../${icon}`, import.meta.url))
+    assert.ok(buf.subarray(0, 8).equals(pngMagic), `${icon} must be a valid PNG file`)
+  }
+
+  // Verify PWA configuration and header + sidebar install mount points
+  const viteConfig = readRepoFile('vite.config.ts')
+  assert.match(viteConfig, /VitePWA/)
+  assert.match(viteConfig, /theme_color:\s*'#1c1f24'/)
+  assert.match(viteConfig, /navigateFallbackDenylist/)
+
+  assert.match(readRepoFile('src/pages/Landing.tsx'), /PWAInstallButton/)
+  assert.match(readRepoFile('src/components/PublicChrome.tsx'), /PWAInstallButton/)
+  assert.match(readRepoFile('src/components/Layout.tsx'), /PWAInstallButton/)
+  assert.match(readRepoFile('src/App.tsx'), /OfflineIndicator/)
+})
+

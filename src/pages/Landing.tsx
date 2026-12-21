@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion, useReducedMotion } from 'motion/react'
 import { PROVIDER_ORDER } from '../../shared/providers'
 import { officialPriceForModel } from '../../shared/officialPrices'
 import { providerSlug } from '../lib/providerStyle'
@@ -12,6 +11,7 @@ import { useSiteLinks } from '../lib/siteLinks'
 import { apiOrigin } from '../lib/brand'
 import { BrandName } from '../components/BrandName'
 import { SiteFooter } from '../components/SiteFooter'
+import { PWAInstallButton } from '../components/PWAInstallButton'
 import './Landing.css'
 
 type PublicModel = {
@@ -28,14 +28,14 @@ type PublicModel = {
 const LANDING_PROVIDERS = PROVIDER_ORDER.filter((name) => name !== 'Free')
 
 const FALLBACK_PAID_MODELS: PublicModel[] = [
-  { id: 'claude-opus-5.5', provider: 'Claude', name: 'Claude Opus 5.5', contextWindow: '200K', weight: 1, dollarsPer1M: 2.5 },
+  { id: 'claude-opus-5.5', provider: 'Claude', name: 'Claude Opus 5.5', contextWindow: '1M', weight: 1, dollarsPer1M: 2.5 },
   { id: 'claude-sonnet-5.5', provider: 'Claude', name: 'Claude Sonnet 5.5', contextWindow: '1M', weight: 1, dollarsPer1M: 2.0 },
-  { id: 'gpt-6.1-sol', provider: 'GPT', name: 'GPT-6.1 Sol', contextWindow: '128K', weight: 1, dollarsPer1M: 1.5 },
-  { id: 'gpt-6-astra', provider: 'GPT', name: 'GPT-6 Astra', contextWindow: '128K', weight: 1, dollarsPer1M: 2.5 },
-  { id: 'deepseek-v4-pro', provider: 'DeepSeek', name: 'DeepSeek V4 Pro', contextWindow: '64K', weight: 1, dollarsPer1M: 0.35 },
-  { id: 'kimi-k3', provider: 'Kimi', name: 'Kimi K3', contextWindow: '200K', weight: 1, dollarsPer1M: 1.5 },
-  { id: 'gemini-3.1-pro', provider: 'Gemini', name: 'Gemini 3.1 Pro', contextWindow: '1M', weight: 1, dollarsPer1M: 0.75 },
-  { id: 'grok-4.7', provider: 'Grok', name: 'Grok 4.7', contextWindow: '128K', weight: 1, dollarsPer1M: 1.5 },
+  { id: 'gpt-6.2-sol', provider: 'GPT', name: 'GPT 6.2 Sol', contextWindow: '1M', weight: 1, dollarsPer1M: 1.5 },
+  { id: 'gpt-6.3-astra', provider: 'GPT', name: 'GPT 6.3 Astra', contextWindow: '1M', weight: 1, dollarsPer1M: 2.5 },
+  { id: 'deepseek-v4-pro', provider: 'DeepSeek', name: 'DeepSeek V4 Pro', contextWindow: '1M', weight: 1, dollarsPer1M: 0.35 },
+  { id: 'kimi-k3.1-pro', provider: 'Kimi', name: 'Kimi K3.1 Pro', contextWindow: '1M', weight: 1, dollarsPer1M: 1.5 },
+  { id: 'gemini-4-argon', provider: 'Gemini', name: 'Gemini 4 Argon', contextWindow: '1M', weight: 1, dollarsPer1M: 2.5 },
+  { id: 'grok-4.7', provider: 'Grok', name: 'Grok 4.7', contextWindow: '500K', weight: 1, dollarsPer1M: 1.5 },
 ]
 
 function formatSpend(usd: number) {
@@ -289,7 +289,6 @@ function GatewayControlDeck({ models }: { models: PublicModel[] }) {
 }
 
 export function Landing() {
-  const reduce = useReducedMotion()
   const [loggedIn, setLoggedIn] = useState(false)
   const [models, setModels] = useState<PublicModel[]>([])
   const links = useSiteLinks()
@@ -301,9 +300,9 @@ export function Landing() {
 
   useEffect(() => {
     userApi
-      .me()
+      .session()
       .then((data) => {
-        setLoggedIn(Boolean(data.user))
+        setLoggedIn(Boolean(data.authenticated && data.user))
       })
       .catch(() => setLoggedIn(false))
 
@@ -329,7 +328,7 @@ export function Landing() {
       <header className="lp-header">
         <div className="lp-header-inner">
           <Link to="/" className="lp-brand">
-            <img src="/brand/mark.png" alt="" />
+            <img src="/brand/mark.png" alt="" width={28} height={28} />
             <span><BrandName /></span>
           </Link>
           <nav className="lp-nav" aria-label="Main Navigation">
@@ -368,6 +367,7 @@ export function Landing() {
               </a>
               ) : null}
             </nav>
+            <PWAInstallButton variant="header" />
             {loggedIn ? (
               <Link className="btn btn-primary" to="/overview">
                 Open dashboard
@@ -392,12 +392,7 @@ export function Landing() {
         <section className="lp-hero">
           <div className="lp-hero-glow" aria-hidden="true" />
 
-        <motion.div
-          className="lp-hero-copy"
-          initial={reduce ? false : { opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-        >
+        <div className="lp-hero-copy">
           <h1 className="lp-hero-headline">
             Over 50 AI Models. <br />
             <span className="lp-hero-gradient-text">One Unified AI Gateway.</span>
@@ -422,16 +417,11 @@ export function Landing() {
               Explore models
             </Link>
           </div>
-        </motion.div>
+        </div>
 
-        <motion.div
-          className="lp-hero-visual"
-          initial={reduce ? false : { opacity: 0, y: 28 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        >
+        <div className="lp-hero-visual">
           <GatewayControlDeck models={models} />
-        </motion.div>
+        </div>
       </section>
 
       {/* Prepaid USD Wallet Tiers Section */}

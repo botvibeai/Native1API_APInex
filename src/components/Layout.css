@@ -240,14 +240,14 @@
 
 .sidebar-doc-links a {
   font-size: 11.5px;
-  color: #64748b;
+  color: #94a3b8;
   text-decoration: none;
   border-radius: 3px;
   transition: color 0.14s ease;
 }
 
 .sidebar-doc-links a:hover {
-  color: #cbd5e1;
+  color: #e2e8f0;
 }
 
 .sidebar-status-pill {

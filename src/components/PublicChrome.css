@@ -44,14 +44,18 @@
 }
 
 .pub-nav a:not(.btn) {
-  color: #94a3b8;
+  color: #b4bac4;
   text-decoration: none;
   font-size: 13px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 4px;
 }
 
 .pub-nav a:not(.btn):hover {
-  color: inherit;
+  color: #ffffff;
 }
 
 .pub-main {

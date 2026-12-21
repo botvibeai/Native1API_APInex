@@ -871,6 +871,24 @@ export async function registerRoutes(app: FastifyInstance) {
     return { ok: true }
   })
 
+  app.get('/api/user/session', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    const user = await getCustomerSessionUser(request)
+    if (!user) {
+      return {
+        authenticated: false,
+        user: null,
+      }
+    }
+    touchUserLastSeen(user.id)
+    const pub = (await loadPublicUserById(user.id)) ?? (await publicUser(user))
+    return {
+      authenticated: true,
+      user: pub,
+      expiresAt: user.expiresAt,
+    }
+  })
+
   app.get('/api/user/me', async (request, reply) => {
     const user = await requireCustomer(request, reply)
     if (!user) return
@@ -3809,8 +3827,9 @@ export async function registerRoutes(app: FastifyInstance) {
   })
 
   app.post<{ Body: { prompt?: string; modelPreference?: string } }>(
-    '/api/genkit/flow',
+    '/api/admin/genkit/flow',
     async (request, reply) => {
+      if (!(await requireAuth(request, reply))) return
       const { gatewayAssistantFlow } = await import('./genkit.js')
       const prompt = request.body?.prompt?.trim()
       if (!prompt) {

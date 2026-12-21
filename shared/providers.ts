@@ -8,8 +8,11 @@ export const PROVIDER_ORDER = [
   'DeepSeek',
   'GLM',
   'Grok',
+  'MiniMax',
+  'Mimo',
   'Tencent',
   'Muse',
+  'Uncensored Group',
   'Jev Group',
 ] as const
 
@@ -17,6 +20,13 @@ export function normalizeProviderName(provider: string) {
   const raw = provider.trim()
   const slug = raw.toLowerCase()
   if (slug === 'free') return 'Free'
+  if (
+    slug === 'uncensored' ||
+    slug === 'uncensored group' ||
+    slug === 'uncensored-group'
+  ) {
+    return 'Uncensored Group'
+  }
   if (
     slug === 'jev' ||
     slug === 'jev group' ||
@@ -35,6 +45,8 @@ export function normalizeProviderName(provider: string) {
   if (slug === 'moonshot' || slug === 'kimi' || slug.startsWith('moonshot')) return 'Kimi'
   if (slug === 'z-ai' || slug === 'zhipu' || slug.includes('zhipu') || slug.includes('glm')) return 'GLM'
   if (slug.includes('deepseek')) return 'DeepSeek'
+  if (slug === 'minimax' || slug.includes('minimax')) return 'MiniMax'
+  if (slug === 'mimo' || slug.includes('mimo')) return 'Mimo'
   if (slug === 'tencent' || slug.includes('tencent') || slug === 'hunyuan') return 'Tencent'
   if (slug === 'muse' || slug.includes('muse')) return 'Muse'
   const ordered = PROVIDER_ORDER.find((name) => name.toLowerCase() === slug)

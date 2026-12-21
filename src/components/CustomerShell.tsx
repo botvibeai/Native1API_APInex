@@ -29,9 +29,9 @@ export function CustomerShell({
   useEffect(() => {
     let cancelled = false
     userApi
-      .me()
+      .session()
       .then((data) => {
-        if (!cancelled) setUser(data.user)
+        if (!cancelled) setUser(data.authenticated ? data.user : null)
       })
       .catch(() => {
         if (!cancelled) setUser(null)
@@ -54,8 +54,8 @@ export function CustomerShell({
           return
         }
         try {
-          const next = await userApi.me()
-          setUser(next.user)
+          const next = await userApi.session()
+          setUser(next.authenticated ? next.user : null)
         } catch {
           setUser(null)
         }

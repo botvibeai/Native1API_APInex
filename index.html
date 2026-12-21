@@ -2,9 +2,13 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/png" href="/favicon.png?v=3" />
-    <link rel="apple-touch-icon" href="/brand/mark.png?v=3" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1c1f24" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Native1API" />
+    <link rel="icon" type="image/png" href="/favicon.png?v=3" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <title>Native1API — AI Gateway &amp; LLM Gateway (Over 50 AI Models)</title>
     <meta name="description" content="Compare LLM gateways with Native1API, a unified AI gateway and LLM gateway offering over 50 AI models including Claude, GPT, Gemini, and DeepSeek." />
     <meta name="keywords" content="AI gateway, LLM gateway, LLM gateways, over 50 AI models, unified AI gateway, OpenAI compatible API, Anthropic Claude API, USD AI gateway, prepaid API credits, PayPal AI gateway" />
@@ -14,6 +18,8 @@
     <meta property="og:description" content="Compare LLM gateways with Native1API, a unified AI gateway and LLM gateway offering over 50 AI models including Claude, GPT, Gemini, and DeepSeek." />
     <meta property="og:url" content="https://native1api.com/" />
     <meta property="og:image" content="https://native1api.com/brand/mark.png" />
+    <meta property="og:image:width" content="1024" />
+    <meta property="og:image:height" content="1024" />
     <link rel="canonical" href="https://native1api.com/" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Native1API — AI Gateway &amp; LLM Gateway (Over 50 AI Models)" />
@@ -23,17 +29,49 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
+      rel="preload"
+      as="style"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
+      onload="this.onload=null;this.rel='stylesheet'"
     />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Outfit:wght@400;500;600;700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "WebApplication",
       "name": "Native1API",
+      "url": "https://native1api.com/",
+      "image": "https://native1api.com/brand/mark.png",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "All",
       "description": "Unified multi-protocol AI gateway and LLM gateway offering over 50 AI models at lower token pricing than traditional LLM gateways, with prepaid USD wallet packs and PayPal checkout.",
+      "featureList": [
+        "OpenAI Chat Completions (/v1/chat/completions)",
+        "OpenAI Responses API (/v1/responses)",
+        "Anthropic Messages API (/v1/messages)",
+        "Decisions Scoring API (/v1/decisions)",
+        "Over 50 AI models across Claude, GPT, Gemini, DeepSeek, Grok, and Kimi",
+        "Prepaid USD wallet top-ups via PayPal and prepaid vouchers"
+      ],
+      "publisher": {
+        "@type": "Organization",
+        "name": "Native1API",
+        "url": "https://native1api.com/",
+        "logo": {
+          "@type": "ImageObject",
+          "url": "https://native1api.com/pwa-512x512.png"
+        },
+        "contactPoint": {
+          "@type": "ContactPoint",
+          "contactType": "customer support",
+          "email": "support@native1api.com"
+        }
+      },
       "offers": {
         "@type": "AggregateOffer",
         "priceCurrency": "USD",

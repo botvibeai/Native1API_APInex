@@ -354,19 +354,31 @@ test('end-to-end /v1/decisions execution for paid Jev Group models and free/jev-
   }
 })
 
-test('D49 / D50: APInex free/gpt-6-luna has tokenWeight 3 and allowFree=false is respected', async () => {
-  // 1. Verify default weight for free/gpt-6-luna is 3
-  assert.equal(APINEX_CATALOG_DEFAULTS['free/gpt-6-luna']?.tokenWeight, 3)
+test('D49 / D50: APInex free/gpt-6-luna has live tokenWeight 6 and allowFree=false is respected', async () => {
+  // 1. Verify default weight for free/gpt-6-luna matches live APInex feed (6)
+  assert.equal(APINEX_CATALOG_DEFAULTS['free/gpt-6-luna']?.tokenWeight, 6)
 
-  // 2. Verify free model with weight 3 meters free allowance with 3x multiplier
+  // 2. Verify free model with weight 6 meters free allowance with 6x multiplier
   const modelRow = {
     id: 'free/gpt-6-luna',
     provider: 'Free',
-    token_weight: 3,
+    token_weight: 6,
     input_price_micros: 0,
     output_price_micros: 0,
   }
-  assert.equal(Number(modelRow.token_weight) > 0 ? Number(modelRow.token_weight) : 1, 3)
+  assert.equal(Number(modelRow.token_weight) > 0 ? Number(modelRow.token_weight) : 1, 6)
+
+  // 3. Verify live repriced models & new provider families (MiniMax, Mimo, Uncensored Group)
+  assert.equal(APINEX_CATALOG_DEFAULTS['gemini-4-argon']?.dollarsPer1M, 0.5)
+  assert.equal(APINEX_CATALOG_DEFAULTS['muse-spark-1.3']?.dollarsPer1M, 0.25)
+  assert.equal(familyFromUpstreamId('kimi-k3.1-pro-uncensored'), 'Uncensored Group')
+  assert.equal(familyFromUpstreamId('deepseek-v4.1-flash-1214-uncensored'), 'Uncensored Group')
+  assert.equal(familyFromUpstreamId('minimax-m4'), 'MiniMax')
+  assert.equal(familyFromUpstreamId('mimo-v2.6-pro'), 'Mimo')
+  assert.equal(APINEX_CATALOG_DEFAULTS['kimi-k3.1-pro-uncensored']?.dollarsPer1M, 1)
+  assert.equal(APINEX_CATALOG_DEFAULTS['kimi-k3.1-pro-uncensored']?.outputDollarsPer1M, 2.5)
+  assert.equal(APINEX_CATALOG_DEFAULTS['free/claude-opus-4.6']?.allowFree, false)
+  assert.equal(APINEX_CATALOG_DEFAULTS['free/claude-opus-4.6']?.tokenWeight, 7)
 })
 
 test('separate /v1/balance, /v1/subscription, and /v1/rpm endpoints return clean dedicated payloads', async () => {

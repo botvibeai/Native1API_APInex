@@ -13,6 +13,7 @@ import { useSiteLinks } from '../lib/siteLinks'
 import { useBrand } from '../lib/brand'
 import { BrandName } from './BrandName'
 import { SiteFooter } from './SiteFooter'
+import { PWAInstallButton } from './PWAInstallButton'
 
 
 import './Layout.css'
@@ -41,7 +42,6 @@ const navItems: Array<{ to: string; label: string; end: boolean; external?: bool
   { to: '/billing', label: 'Top up', end: false, icon: IconTopup },
   { to: '/rpm', label: 'RPM', end: false, icon: IconRpm },
   { to: '/playground', label: 'Playground', end: false, icon: IconChat },
-  { to: '/genkit', label: 'Genkit AI', end: false, icon: IconChat },
   { to: '/status', label: 'Status', end: false, icon: IconStatus },
 ]
 
@@ -229,7 +229,7 @@ export function Layout() {
               onClick={() => setMenuOpen(false)}
             >
               <div className="sidebar-brand-tile" aria-hidden>
-                <img src="/brand/mark.png" alt="" />
+                <img src="/brand/mark.png" alt="" width={20} height={20} />
               </div>
               <span className="sidebar-brand-title"><BrandName /></span>
             </NavLink>
@@ -298,6 +298,7 @@ export function Layout() {
             <nav aria-label="Documents" className="sidebar-doc-links">
 
             </nav>
+            <PWAInstallButton variant="sidebar" />
             <NavLink
               to="/status"
               className={({ isActive }) => `sidebar-status-pill ${isActive ? 'is-active' : ''}`}
@@ -366,7 +367,7 @@ export function Layout() {
 
           <div className="topbar-brand">
             <div className="brand-mark" aria-hidden>
-              <img src="/brand/mark.png" alt="" />
+              <img src="/brand/mark.png" alt="" width={22} height={22} />
             </div>
             <strong><BrandName /></strong>
           </div>

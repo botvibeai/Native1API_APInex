@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { BrandName } from '../components/BrandName'
 import { SiteFooter } from '../components/SiteFooter'
+import { PWAInstallButton } from './PWAInstallButton'
 import './PublicChrome.css'
 
 /** Minimal marketing chrome for public SEO pages (logged-out). */
@@ -28,6 +29,7 @@ export function PublicChrome({ children, newTab = false }: { children: ReactNode
           {item('/docs', 'Documentation')}
           {item('/status', 'Status')}
 
+          <PWAInstallButton variant="header" />
           {item('/login', 'Log in', 'btn btn-secondary btn-sm')}
           {item('/register', 'Sign up', 'btn btn-primary btn-sm')}
         </nav>

@@ -1,20 +1,37 @@
 # Native1API — Full Specification & Documentation
 
-Native1API is a unified AI gateway and LLM gateway providing lower-cost multi-protocol routing across over 50 AI models than traditional LLM gateways, using a single API key and shared balance wallet.
+Native1API (`Native1API.com`) is a unified AI gateway and LLM gateway providing lower-cost multi-protocol routing across over 50 AI models than traditional LLM gateways, using a single API key and shared USD balance wallet.
 
 ## Authentication
-Pass your gateway key in the standard authorization header:
-`Authorization: Bearer n1-live-...`
+Create a customer API key in the console (`https://native1api.com/keys`) and pass it using either standard header:
+- OpenAI & Responses SDKs: `Authorization: Bearer sk-...`
+- Anthropic SDK & Claude Code: `x-api-key: sk-...` (or `Authorization: Bearer sk-...`)
 
-## Protocols Supported
-1. OpenAI Compatibility:
-- Endpoint: `https://native1api.com/v1/chat/completions`
-- Use the standard `openai` Python or Node.js SDK by setting `base_url="https://native1api.com/v1"`
+## Supported Gateway Endpoints
+1. **OpenAI Chat Completions**
+   - Endpoint: `POST https://native1api.com/v1/chat/completions`
+   - Use the standard `openai` Python or Node.js SDK with `base_url="https://native1api.com/v1"`.
 
-2. Anthropic Compatibility:
-- Endpoint: `https://native1api.com/v1/messages`
-- Use the `anthropic` SDK with `base_url="https://native1api.com"` and your Native1API key.
+2. **Anthropic Messages**
+   - Endpoint: `POST https://native1api.com/v1/messages`
+   - Use the `anthropic` SDK or Claude Code with `base_url="https://native1api.com"` and your `sk-...` key.
 
-3. Discovery:
-- Endpoint: `https://native1api.com/v1/models`
-- Returns OpenAI-compatible model lists covering over 50 active AI models.
+3. **OpenAI Responses**
+   - Endpoint: `POST https://native1api.com/v1/responses`
+   - Supports stateful tool calls, reasoning models, and streaming responses.
+
+4. **Typed Decisions**
+   - Endpoint: `POST https://native1api.com/v1/decisions`
+   - Supports structured scoring, classification, and rubric evaluation workflows.
+
+5. **Discovery & Account Endpoints**
+   - `GET https://native1api.com/v1/models` — Returns OpenAI-compatible model lists covering over 50 active AI models.
+   - `GET https://native1api.com/v1/balance` — Returns current spendable USD balance and API key spend limits.
+   - `GET https://native1api.com/v1/subscription` — Returns active daily or subscription token pool usage and reset timestamps.
+   - `GET https://native1api.com/v1/rpm` — Returns active requests-per-minute quota and tier.
+
+## Public Documentation & Machine-Readable Endpoints
+- Full developer documentation: `https://native1api.com/docs`
+- AI agent discovery manifest: `https://native1api.com/.well-known/ard.json`
+- Sitemap: `https://native1api.com/sitemap.xml`
+- Markdown content negotiation: Request public pages (`/`, `/pricing`, `/models`, `/docs`, `/status`) with `Accept: text/markdown`.

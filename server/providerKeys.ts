@@ -37,8 +37,11 @@ export const MODEL_CATEGORIES = [
   'DeepSeek',
   'GLM',
   'Grok',
+  'MiniMax',
+  'Mimo',
   'Tencent',
   'Muse',
+  'Uncensored Group',
   'Jev Group',
 ] as const
 export type ModelCategory = (typeof MODEL_CATEGORIES)[number]
@@ -86,29 +89,37 @@ export function isSupportedGeminiModel(modelId: string) {
 
 export const CATEGORY_MATCHERS: Record<ModelCategory, (modelId: string) => boolean> = {
   Free: () => false,
+  'Uncensored Group': (modelId) => modelId.includes('uncensored'),
   'Jev Group': (modelId) => isDecisionCatalogModelId(modelId),
-  Gemini: (modelId) => modelId.includes('gemini') || modelId.includes('google-antigravity') || modelId.includes('agy-'),
-  Kimi: (modelId) => modelId.includes('kimi'),
+  Gemini: (modelId) =>
+    !modelId.includes('uncensored') &&
+    (modelId.includes('gemini') || modelId.includes('google-antigravity') || modelId.includes('agy-')),
+  Kimi: (modelId) => !modelId.includes('uncensored') && modelId.includes('kimi'),
   GPT: (modelId) =>
+    !modelId.includes('uncensored') &&
     !isDecisionCatalogModelId(modelId) &&
     (modelId.includes('openai') || modelId.includes('gpt') || modelId.includes('codex')),
-  Claude: (modelId) => modelId.includes('anthropic') || modelId.includes('claude'),
-  DeepSeek: (modelId) => modelId.includes('deepseek'),
-  GLM: (modelId) => modelId.includes('glm') || modelId.includes('zhipu'),
-  Grok: (modelId) => modelId.includes('grok') || modelId.includes('xai'),
+  Claude: (modelId) => !modelId.includes('uncensored') && (modelId.includes('anthropic') || modelId.includes('claude')),
+  DeepSeek: (modelId) => !modelId.includes('uncensored') && modelId.includes('deepseek'),
+  GLM: (modelId) => !modelId.includes('uncensored') && (modelId.includes('glm') || modelId.includes('zhipu')),
+  Grok: (modelId) => !modelId.includes('uncensored') && (modelId.includes('grok') || modelId.includes('xai')),
+  MiniMax: (modelId) => !modelId.includes('uncensored') && modelId.includes('minimax'),
+  Mimo: (modelId) => !modelId.includes('uncensored') && modelId.includes('mimo'),
   Tencent: (modelId) =>
-    modelId.startsWith('tencent/') ||
-    modelId.includes('tencent') ||
-    modelId.includes('hunyuan') ||
-    modelId === 'hy4' ||
-    modelId.startsWith('hy4-'),
-  Muse: (modelId) => modelId.includes('muse'),
+    !modelId.includes('uncensored') &&
+    (modelId.startsWith('tencent/') ||
+      modelId.includes('tencent') ||
+      modelId.includes('hunyuan') ||
+      modelId === 'hy4' ||
+      modelId.startsWith('hy4-')),
+  Muse: (modelId) => !modelId.includes('uncensored') && modelId.includes('muse'),
 }
 
 export function familyFromUpstreamId(upstreamId: string | null | undefined): FamilyCategory | null {
   const raw = String(upstreamId ?? '').trim().toLowerCase()
   if (!raw) return null
   if (CATEGORY_MATCHERS['Jev Group'](raw)) return 'Jev Group'
+  if (CATEGORY_MATCHERS['Uncensored Group'](raw)) return 'Uncensored Group'
   for (const family of FAMILY_CATEGORIES) {
     if (CATEGORY_MATCHERS[family](raw)) return family
   }
@@ -124,6 +135,9 @@ export function providerForTokenWeight(
   const currentNorm = currentProvider?.trim().toLowerCase() ?? ''
   if (currentNorm === 'jev group' || currentNorm === 'jev' || currentNorm === 'decisions') {
     return 'Jev Group'
+  }
+  if (currentNorm === 'uncensored group' || currentNorm === 'uncensored') {
+    return 'Uncensored Group'
   }
   return familyFromUpstreamId(upstreamId) ?? currentProvider?.trim() ?? 'GPT'
 }
@@ -732,51 +746,79 @@ type ApinexCatalogSpec = {
 }
 
 export const APINEX_CATALOG_DEFAULTS: Record<string, ApinexCatalogSpec> = {
-  'claude-sonnet-5.5': { name: 'Claude Sonnet 5.5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.4, tokenWeight: 0 },
+  // Live upstream APInex catalog (58 models synced from https://apinex.bond/api/public/models)
+  'claude-fable-5.2': { name: 'Claude Fable 5.2', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 1, outputDollarsPer1M: 1, tokenWeight: 0, allowFree: true },
+  'claude-opus-5.5': { name: 'Claude Opus 5.5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.5, outputDollarsPer1M: 0.5, tokenWeight: 0, allowFree: true },
+  'claude-sonnet-5.5': { name: 'Claude Sonnet 5.5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.4, outputDollarsPer1M: 0.4, tokenWeight: 0, allowFree: true },
+  'claude-haiku-5.5': { name: 'Claude Haiku 5.5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.07, outputDollarsPer1M: 0.07, tokenWeight: 0, allowFree: true },
+  'gpt-6.3-astra': { name: 'GPT 6.3 Astra', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.5, outputDollarsPer1M: 0.5, tokenWeight: 0, allowFree: true },
+  'gpt-6.2-sol': { name: 'GPT 6.2 Sol', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.3, outputDollarsPer1M: 0.3, tokenWeight: 0, allowFree: true },
+  'gpt-6.1-terra': { name: 'GPT 6.1 Terra', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.17, outputDollarsPer1M: 0.17, tokenWeight: 0, allowFree: true },
+  'gpt-6-luna': { name: 'GPT 6 Luna', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.075, outputDollarsPer1M: 0.075, tokenWeight: 0, allowFree: true },
+  'gemini-4-neon': { name: 'Gemini 4 Neon', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.5, outputDollarsPer1M: 0.5, tokenWeight: 0, allowFree: true },
+  'gemini-4-carbon': { name: 'Gemini 4 Carbon', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.5, outputDollarsPer1M: 0.5, tokenWeight: 0, allowFree: true },
+  'gemini-4-argon': { name: 'Gemini 4 Argon', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.5, outputDollarsPer1M: 0.5, tokenWeight: 0, allowFree: true },
+  'gemini-4-hydrogen': { name: 'Gemini 4 Hydrogen', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.3, outputDollarsPer1M: 0.3, tokenWeight: 0, allowFree: true },
+  'gemini-3.8-flash': { name: 'Gemini 3.8 Flash', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0.1, tokenWeight: 0, allowFree: true },
+  'deepseek-v4.1-flash-1214': { name: 'Deepseek V4.1 Flash 1214', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.06, outputDollarsPer1M: 0.06, tokenWeight: 0, allowFree: true },
+  'deepseek-v4.1-flash': { name: 'Deepseek V4.1 Flash 1017', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.06, outputDollarsPer1M: 0.06, tokenWeight: 0, allowFree: true },
+  'deepseek-v4-flash': { name: 'Deepseek V4 Flash', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.05, outputDollarsPer1M: 0.05, tokenWeight: 0, allowFree: true },
+  'deepseek-v4-pro': { name: 'Deepseek V4 Pro', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.07, outputDollarsPer1M: 0.07, tokenWeight: 0, allowFree: true },
+  'grok-4.7': { name: 'grok-4.7', provider: 'Grok', contextWindow: '500K', dollarsPer1M: 0.3, outputDollarsPer1M: 0.3, tokenWeight: 0, allowFree: true },
+  'glm-5.4': { name: 'GLM 5.4', provider: 'GLM', contextWindow: '1M', dollarsPer1M: 0.15, outputDollarsPer1M: 0.15, tokenWeight: 0, allowFree: true },
+  'glm-5.3-flash': { name: 'GLM-5.3 Flash', provider: 'GLM', contextWindow: '1M', dollarsPer1M: 0.05, outputDollarsPer1M: 0.05, tokenWeight: 0, allowFree: true },
+  'kimi-k3.1-pro': { name: 'Kimi K3.1 Pro', provider: 'Kimi', contextWindow: '1M', dollarsPer1M: 0.3, outputDollarsPer1M: 0.3, tokenWeight: 0, allowFree: true },
+  'minimax-m4': { name: 'MiniMax M4', provider: 'MiniMax', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0.1, tokenWeight: 0, allowFree: true },
+  'minimax-m3.1-flash': { name: 'MiniMax M3.1 Flash', provider: 'MiniMax', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0.1, tokenWeight: 0, allowFree: true },
+  'mimo-v2.6-pro': { name: 'Mimo V2.6 Pro', provider: 'Mimo', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0.1, tokenWeight: 0, allowFree: true },
+  'mimo-v2.6-flash': { name: 'Mimo V2.6 Flash', provider: 'Mimo', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0.1, tokenWeight: 0, allowFree: true },
+  'muse-wonder': { name: 'Muse Wonder', provider: 'Muse', contextWindow: '1M', dollarsPer1M: 0.4, outputDollarsPer1M: 0.4, tokenWeight: 0, allowFree: true },
+  'muse-spark-1.3': { name: 'Muse Spark 1.3', provider: 'Muse', contextWindow: '1M', dollarsPer1M: 0.25, outputDollarsPer1M: 0.25, tokenWeight: 0, allowFree: true },
+  'muse-ember-1.1': { name: 'Muse Ember 1.1', provider: 'Muse', contextWindow: '1M', dollarsPer1M: 0.05, outputDollarsPer1M: 0.05, tokenWeight: 0, allowFree: true },
+  'hy4-preview': { name: 'Tencent Hy4', provider: 'Tencent', contextWindow: '1M', dollarsPer1M: 0.3, outputDollarsPer1M: 0.3, tokenWeight: 0, allowFree: true },
+  'kimi-k3.1-pro-uncensored': { name: 'Kimi K3.1 PRO Uncensored', provider: 'Uncensored Group', contextWindow: '1M', dollarsPer1M: 1, outputDollarsPer1M: 2.5, tokenWeight: 0, allowFree: true },
+  'deepseek-v4.1-flash-1214-uncensored': { name: 'DeepSeek V4.1 Flash 1214 Uncensored', provider: 'Uncensored Group', contextWindow: '1M', dollarsPer1M: 0.4, outputDollarsPer1M: 1.1, tokenWeight: 0, allowFree: true },
+  'deepseek-v4.1-flash-1017-uncensored': { name: 'DeepSeek V4.1 Flash 1017 Uncensored', provider: 'Uncensored Group', contextWindow: '1M', dollarsPer1M: 0.4, outputDollarsPer1M: 1.1, tokenWeight: 0, allowFree: true },
+  'glm-5.3-flash-uncensored': { name: 'GLM 5.3 Flash Uncensored', provider: 'Uncensored Group', contextWindow: '1M', dollarsPer1M: 0.5, outputDollarsPer1M: 1.3, tokenWeight: 0, allowFree: true },
+  'drex-v2.0': { name: 'Drex 2.0', provider: 'Jev Group', contextWindow: '131K', dollarsPer1M: 0.04, outputDollarsPer1M: 0, tokenWeight: 0, allowFree: true },
+  'jev-1.13': { name: 'Jev 1.13', provider: 'Jev Group', contextWindow: '64K', dollarsPer1M: 0.042, outputDollarsPer1M: 0, tokenWeight: 0, allowFree: true },
+  'free/qwen4-35B-A3B': { name: 'Qwen4 35B A3B', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
+  'free/kimi-k3': { name: 'Kimi K3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 6, allowFree: true },
+  'free/glm-5.3-flash': { name: 'GLM-5.3 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
+  'free/deepseek-v4.1-flash': { name: 'Deepseek V4.1 Flash 1017', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
+  'free/muse-spark-1.3': { name: 'Muse Spark 1.3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
+  'free/glm-5.3': { name: 'GLM 5.3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 6, allowFree: true },
+  'free/deepseek-v4-flash-0731': { name: 'Deepseek V4 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: true },
+  'free/deepseek-v4-pro-0813': { name: 'Deepseek V4 Pro', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: true },
+  'free/glm-5.3-flashx': { name: 'GLM 5.3 FlashX', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: true },
+  'free/qwen-3.8-max': { name: 'Qwen 3.8 MAX', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: true },
+  'free/minimax-m3.1-flash': { name: 'MiniMax M3.1 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
+  'free/gpt-6-luna': { name: 'Gpt 6 Luna', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 6, allowFree: true },
+  'free/drex-v2.0': { name: 'Drex 2.0', provider: 'Free', contextWindow: '131K', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 3, allowFree: true },
+  'free/hy4-flash': { name: 'HY4 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  'free/mimo-v2.6-pro': { name: 'Mimo V2.6 Pro', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  'free/hy4': { name: 'HY 4', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 6, allowFree: false },
+  'free/gemini-3.8-flash': { name: 'Gemini 3.8 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  'free/mimo-v2.6-flash': { name: 'Mimo V2.6 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  'free/minimax-m3': { name: 'MiniMax M3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  'free/claude-sonnet-4.6': { name: 'Claude 4.6 Sonnet', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 7, allowFree: false },
+  'free/claude-opus-4.6': { name: 'Claude 4.6 Opus', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 7, allowFree: false },
+  'free/gemini-3.1-pro': { name: 'Gemini 3.1 Pro', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  'free/kimi-k2.8': { name: 'Kimi K2.8', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: false },
+  // Legacy entries retained for existing catalogs and historical multiplier scaling
   'claude-sonnet-5': { name: 'Claude Sonnet 5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.4, tokenWeight: 0 },
-  'claude-opus-5.5': { name: 'Claude Opus 5.5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.5, tokenWeight: 0 },
   'claude-opus-5': { name: 'Claude Opus 5', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 0.5, tokenWeight: 0 },
   'claude-fable-5.1': { name: 'Claude Fable 5.1', provider: 'Claude', contextWindow: '1M', dollarsPer1M: 2, tokenWeight: 0 },
-  'deepseek-v4.1-flash': { name: 'Deepseek V4.1 Flash', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.06, tokenWeight: 0 },
-  'deepseek-v4-flash': { name: 'Deepseek V4 Flash', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.05, tokenWeight: 0 },
-  'deepseek-v4-pro': { name: 'Deepseek V4 Pro', provider: 'DeepSeek', contextWindow: '1M', dollarsPer1M: 0.07, tokenWeight: 0 },
-  'gemini-4-argon': { name: 'Gemini 4 Argon', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.6, tokenWeight: 0 },
-  'gemini-3.8-flash': { name: 'Gemini 3.8 Flash', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.1, tokenWeight: 0 },
   'gemini-3.1-pro': { name: 'Gemini 3.1 Pro', provider: 'Gemini', contextWindow: '1M', dollarsPer1M: 0.15, tokenWeight: 0 },
   'gpt-6.1-sol': { name: 'Gpt 6.1 Sol', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.3, tokenWeight: 0 },
   'gpt-6-astra': { name: 'Gpt 6 Astra', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.5, tokenWeight: 0 },
-  'gpt-6-luna': { name: 'Gpt 6 Luna', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.075, tokenWeight: 0 },
   'gpt-5.6-terra': { name: 'Gpt 5.6 Terra', provider: 'GPT', contextWindow: '1M', dollarsPer1M: 0.175, tokenWeight: 0 },
-  'grok-4.7': { name: 'grok-4.7', provider: 'Grok', contextWindow: '500K', dollarsPer1M: 0.3, tokenWeight: 0 },
-  'glm-5.3-flash': { name: 'GLM-5.3 Flash', provider: 'GLM', contextWindow: '1M', dollarsPer1M: 0.05, tokenWeight: 0 },
   'glm-5.3': { name: 'GLM 5.3', provider: 'GLM', contextWindow: '1M', dollarsPer1M: 0.15, tokenWeight: 0 },
   'kimi-k3': { name: 'Kimi K3', provider: 'Kimi', contextWindow: '1M', dollarsPer1M: 0.3, tokenWeight: 0 },
-  'muse-spark-1.3': { name: 'Muse Spark 1.3', provider: 'Muse', contextWindow: '1M', dollarsPer1M: 0.3, tokenWeight: 0 },
-  'hy4-preview': { name: 'Hy4 Preview', provider: 'Tencent', contextWindow: '1M', dollarsPer1M: 0.3, tokenWeight: 0 },
-  'drex-v2.0': { name: 'Drex 2.0', provider: 'Jev Group', contextWindow: '131K', dollarsPer1M: 0.04, outputDollarsPer1M: 0, tokenWeight: 0 },
-  'jev-1.13': { name: 'Jev 1.13', provider: 'Jev Group', contextWindow: '64K', dollarsPer1M: 0.042, outputDollarsPer1M: 0, tokenWeight: 0 },
   'subq-snap-preview': { name: 'SubQ Snap (Preview)', provider: 'Jev Group', contextWindow: '313K', dollarsPer1M: 0.05, outputDollarsPer1M: 0, tokenWeight: 0 },
   'gpt-6-luna-decisions': { name: 'GPT-6 Luna (Decisions)', provider: 'Jev Group', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0, tokenWeight: 0 },
   'free/jev-1.13': { name: 'Jev 1.13', provider: 'Free', contextWindow: '64K', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 1 },
-  'free/glm-5.3': { name: 'GLM 5.3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/gemini-3.8-flash': { name: 'Gemini 3.8 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/qwen-3.8-max': { name: 'Qwen 3.8 MAX', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/deepseek-v4.1-flash': { name: 'Deepseek V4.1 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/deepseek-v4-flash-0731': { name: 'Deepseek V4 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/deepseek-v4-pro-0813': { name: 'Deepseek V4 Pro', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/gpt-6-luna': { name: 'Gpt 6 Luna', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 3 },
-  'free/glm-5.3-flash': { name: 'GLM-5.3 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/mimo-v2.6-pro': { name: 'Mimo V2.6 Pro', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/minimax-m3.1': { name: 'MiniMax M3.1', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/minimax-m3': { name: 'MiniMax M3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/mimo-v2.6-flash': { name: 'Mimo V2.6 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/claude-sonnet-4.6': { name: 'Claude 4.6 Sonnet', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/hy4': { name: 'HY 4', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/kimi-k3': { name: 'Kimi K3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/claude-opus-4.6': { name: 'Claude 4.6 Opus', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/muse-spark-1.3': { name: 'Muse Spark 1.3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/gemini-3.1-pro': { name: 'Gemini 3.1 Pro', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
-  'free/kimi-k2.8': { name: 'Kimi K2.8', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, tokenWeight: 1 },
+  'free/minimax-m3.1': { name: 'MiniMax M3.1', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 1 },
 }
 
 async function fetchApinexPublicMetadata(proxyIndex: number | null = null): Promise<Map<string, ApinexCatalogSpec>> {
@@ -1070,18 +1112,22 @@ export async function importApinexCatalogModels(): Promise<{
         )
         imported += 1
       } else {
+        const priceChanged =
+          existing.input_price_micros !== inputMicros ||
+          existing.output_price_micros !== outputMicros
+        const weightChanged = isFree && existing.token_weight !== tokenWeight
         const needsUpdate =
           existing.provider !== storedProvider ||
           existing.context_window === '—' ||
-          (isFree && existing.token_weight !== tokenWeight) ||
-          (!isFree && existing.input_price_micros === 0)
+          weightChanged ||
+          priceChanged
         if (needsUpdate) {
           await updateModel.run(
             storedProvider,
             safeName,
             existing.context_window === '—' ? contextWindow : existing.context_window,
-            !isFree && existing.input_price_micros === 0 ? inputMicros : existing.input_price_micros,
-            !isFree && existing.output_price_micros === 0 ? outputMicros : existing.output_price_micros,
+            inputMicros,
+            outputMicros,
             isFree ? tokenWeight : 0,
             item.id,
             item.id,

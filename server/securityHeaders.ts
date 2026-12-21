@@ -40,7 +40,7 @@ export function registerSecurityHeaders(app: FastifyInstance) {
       : "frame-ancestors 'self' https://aistudio.google.com https://*.google.com https://*.googleusercontent.com https://*.run.app"
     reply.header(
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https: wss:; ${frameAncestors}; base-uri 'self'; form-action 'self';`,
+      `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self'; manifest-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https: wss:; ${frameAncestors}; base-uri 'self'; form-action 'self';`,
     )
     // Only force HSTS on HTTPS terminations (prod behind TLS proxy still benefits when forwarded).
     const proto = String(request.headers['x-forwarded-proto'] ?? '').split(',')[0]?.trim()

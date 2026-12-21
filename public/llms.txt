@@ -2,14 +2,16 @@
 
 > Unified multi-protocol AI gateway and high-speed LLM gateway platform offering over 50 AI models through one API key—replacing fragmented LLM gateways with lower USD token pricing, global multi-model routing, and drop-in OpenAI / Anthropic SDK compatibility.
 
-## Core Endpoints
+## Core Pages
 - [Model Catalog](https://native1api.com/models): Directory of over 50 AI models (Claude, DeepSeek, GPT, Gemini, Grok, Kimi, GLM, and free-tier routes).
-- [API Documentation](https://native1api.com/docs): Setup guides for OpenAI SDK, Anthropic SDK, and curl.
+- [API Documentation](https://native1api.com/docs): Setup guides for OpenAI SDK, Anthropic SDK, Claude Code, Codex, Cursor, and curl.
 - [Pricing Calculator](https://native1api.com/pricing): Token pricing, volume estimation, and savings comparison.
 - [System Status](https://native1api.com/status): Gateway uptime, response latencies, and service health.
 
 ## Gateway Protocols
-- OpenAI Chat: `POST /v1/chat/completions` (OpenAI format, streaming supported)
-- Anthropic Messages: `POST /v1/messages` (Anthropic format with anthropic-version header)
-- Decisions & Responses: `POST /v1/responses`
+- OpenAI Chat: `POST /v1/chat/completions` (OpenAI format, streaming and tools supported)
+- Anthropic Messages: `POST /v1/messages` (Anthropic format with `x-api-key` or `Bearer` auth and `anthropic-version` header)
+- OpenAI Responses: `POST /v1/responses` (Responses API format, streaming and tools supported)
+- Typed Decisions: `POST /v1/decisions` (Structured classification and scoring workflows)
 - Model Discovery: `GET /v1/models`
+- Account Telemetry: `GET /v1/balance`, `GET /v1/subscription`, `GET /v1/rpm`

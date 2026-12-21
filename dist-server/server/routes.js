@@ -554,6 +554,23 @@ export async function registerRoutes(app) {
         clearUserSessionCookie(reply);
         return { ok: true };
     });
+    app.get('/api/user/session', async (request, reply) => {
+        reply.header('Cache-Control', 'no-store');
+        const user = await getCustomerSessionUser(request);
+        if (!user) {
+            return {
+                authenticated: false,
+                user: null,
+            };
+        }
+        touchUserLastSeen(user.id);
+        const pub = (await loadPublicUserById(user.id)) ?? (await publicUser(user));
+        return {
+            authenticated: true,
+            user: pub,
+            expiresAt: user.expiresAt,
+        };
+    });
     app.get('/api/user/me', async (request, reply) => {
         const user = await requireCustomer(request, reply);
         if (!user)
@@ -2890,6 +2907,27 @@ export async function registerRoutes(app) {
         if (!(await requireAuth(request, reply)))
             return;
         return { logs: await db.prepare('SELECT * FROM audit_logs ORDER BY datetime(created_at) DESC').all() };
+    });
+    app.post('/api/admin/genkit/flow', async (request, reply) => {
+        if (!(await requireAuth(request, reply)))
+            return;
+        const { gatewayAssistantFlow } = await import('./genkit.js');
+        const prompt = request.body?.prompt?.trim();
+        if (!prompt) {
+            return reply.code(400).send({ error: 'Prompt is required' });
+        }
+        try {
+            const result = await gatewayAssistantFlow({
+                prompt,
+                modelPreference: request.body?.modelPreference,
+            });
+            return { ok: true, result };
+        }
+        catch (err) {
+            return reply.code(500).send({
+                error: err instanceof Error ? err.message : 'Genkit execution failed',
+            });
+        }
     });
     await registerGatewayRoutes(app);
 }

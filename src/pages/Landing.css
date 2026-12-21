@@ -2619,6 +2619,33 @@
   }
 }
 
+@media (max-width: 480px) {
+  .lp-header-inner {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .lp-brand {
+    font-size: 15.5px;
+    gap: 7px;
+  }
+
+  .lp-brand img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .lp-header-actions {
+    gap: 6px;
+  }
+
+  .lp-header-actions .btn {
+    padding-inline: 10px;
+    font-size: 12.5px;
+    height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .lp-model-price:hover,
   .lp-plan:hover,

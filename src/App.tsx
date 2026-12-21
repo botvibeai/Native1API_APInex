@@ -1,26 +1,53 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 
-import { CustomerShell } from './components/CustomerShell'
-
 import { ToastProvider } from './components/Toast'
+import { OfflineIndicator } from './components/OfflineIndicator'
 import { userApi } from './auth/userApi'
-import { ApiKeys } from './pages/ApiKeys'
-import { Docs } from './pages/Docs'
-import { Usage } from './pages/Usage'
-import { Billing } from './pages/Billing'
-import { Dashboard } from './pages/Dashboard'
 import { Landing } from './pages/Landing'
-import { PricingPage } from './pages/Pricing'
-import { StatusPage } from './pages/Status'
-import { TermsPage, PrivacyPage } from './pages/Legal'
 
-
-import { Models } from './pages/Models'
-import { Subscriptions } from './pages/Subscriptions'
-import { Playground } from './pages/Playground'
-import { Rpm } from './pages/Rpm'
-import { GenkitPlayground } from './pages/GenkitPlayground'
+const CustomerShell = lazy(() => import('./components/CustomerShell').then((m) => ({ default: m.CustomerShell })))
+const ApiKeys = lazy(() => import('./pages/ApiKeys').then((m) => ({ default: m.ApiKeys })))
+const Docs = lazy(() => import('./pages/Docs').then((m) => ({ default: m.Docs })))
+const Usage = lazy(() => import('./pages/Usage').then((m) => ({ default: m.Usage })))
+const Billing = lazy(() => import('./pages/Billing').then((m) => ({ default: m.Billing })))
+const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })))
+const PricingPage = lazy(() => import('./pages/Pricing').then((m) => ({ default: m.PricingPage })))
+const StatusPage = lazy(() => import('./pages/Status').then((m) => ({ default: m.StatusPage })))
+const TermsPage = lazy(() => import('./pages/Legal').then((m) => ({ default: m.TermsPage })))
+const PrivacyPage = lazy(() => import('./pages/Legal').then((m) => ({ default: m.PrivacyPage })))
+const Models = lazy(() => import('./pages/Models').then((m) => ({ default: m.Models })))
+const Subscriptions = lazy(() => import('./pages/Subscriptions').then((m) => ({ default: m.Subscriptions })))
+const Playground = lazy(() => import('./pages/Playground').then((m) => ({ default: m.Playground })))
+const Rpm = lazy(() => import('./pages/Rpm').then((m) => ({ default: m.Rpm })))
+const UserAuth = lazy(() => import('./auth/UserAuth').then((m) => ({ default: m.UserAuth })))
+const DevelopersLayout = lazy(() =>
+  import('./developers/DevelopersLayout').then((m) => ({ default: m.DevelopersLayout })),
+)
+const DevOverviewPage = lazy(() => import('./developers/pages').then((m) => ({ default: m.DevOverviewPage })))
+const DevAuthPage = lazy(() => import('./developers/pages').then((m) => ({ default: m.DevAuthPage })))
+const DevBalancePage = lazy(() => import('./developers/pages').then((m) => ({ default: m.DevBalancePage })))
+const DevSubscriptionPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevSubscriptionPage })),
+)
+const DevRpmPage = lazy(() => import('./developers/pages').then((m) => ({ default: m.DevRpmPage })))
+const DevErrorsPage = lazy(() => import('./developers/pages').then((m) => ({ default: m.DevErrorsPage })))
+const DevModelsOverviewPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsOverviewPage })),
+)
+const DevModelsChatPage = lazy(() => import('./developers/pages').then((m) => ({ default: m.DevModelsChatPage })))
+const DevModelsResponsesPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsResponsesPage })),
+)
+const DevModelsMessagesPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsMessagesPage })),
+)
+const DevModelsDecisionsPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsDecisionsPage })),
+)
+const DevModelsConnectPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsConnectPage })),
+)
 
 const AdminAuth = lazy(() => import('./admin/AdminAuth').then((m) => ({ default: m.AdminAuth })))
 const AdminLayout = lazy(() => import('./admin/AdminLayout').then((m) => ({ default: m.AdminLayout })))
@@ -41,23 +68,7 @@ const AdminAuditLogs = lazy(() => import('./admin/pages/AdminAuditLogs').then((m
 const AdminLevels = lazy(() => import('./admin/pages/AdminLevels').then((m) => ({ default: m.AdminLevels })))
 const AdminEvent = lazy(() => import('./admin/pages/AdminEvent').then((m) => ({ default: m.AdminEvent })))
 
-import { UserAuth } from './auth/UserAuth'
 import { captureReferralFromUrl } from './auth/referral'
-import { DevelopersLayout } from './developers/DevelopersLayout'
-import {
-  DevAuthPage,
-  DevBalancePage,
-  DevErrorsPage,
-  DevModelsChatPage,
-  DevModelsConnectPage,
-  DevModelsDecisionsPage,
-  DevModelsMessagesPage,
-  DevModelsOverviewPage,
-  DevModelsResponsesPage,
-  DevOverviewPage,
-  DevRpmPage,
-  DevSubscriptionPage,
-} from './developers/pages'
 import { isAdminConsoleHost } from '../shared/adminHosts'
 import { getBrand } from './lib/brand'
 import { applyRouteSeo } from './lib/seo'
@@ -93,8 +104,10 @@ export default function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
+        <OfflineIndicator />
         <RouteSeoSync />
 
+        <Suspense fallback={<div className="admin-loading" style={{ minHeight: '40vh' }} />}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/pricing" element={<PricingPage />} />
@@ -127,7 +140,6 @@ export default function App() {
             <Route path="billing" element={<Billing />} />
             <Route path="rpm" element={<Rpm />} />
             <Route path="playground" element={<Playground />} />
-            <Route path="genkit" element={<GenkitPlayground />} />
             <Route path="status" element={<StatusPage />} />
           </Route>
 
@@ -286,6 +298,7 @@ export default function App() {
 
           <Route path="*" element={<SessionHomeRedirect />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </ToastProvider>
   )
@@ -346,9 +359,9 @@ function SessionHomeRedirect() {
   useEffect(() => {
     let cancelled = false
     userApi
-      .me()
-      .then(() => {
-        if (!cancelled) setTarget('/overview')
+      .session()
+      .then((data) => {
+        if (!cancelled) setTarget(data.authenticated && data.user ? '/overview' : '/')
       })
       .catch(() => {
         if (!cancelled) setTarget('/')

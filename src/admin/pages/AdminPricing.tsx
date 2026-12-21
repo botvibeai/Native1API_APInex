@@ -9,7 +9,7 @@ import './AdminPages.css'
 
 export function AdminPricing() {
   const [models, setModels] = useState<AdminModel[]>([])
-  const [multiplier, setMultiplier] = useState('2.0')
+  const [multiplier, setMultiplier] = useState('5.0')
   const [savingMult, setSavingMult] = useState(false)
 
   const refresh = () => {
@@ -46,7 +46,7 @@ export function AdminPricing() {
               <span className="admin-chip admin-chip-green" style={{ textTransform: 'uppercase', fontSize: '0.75rem' }}>Confidential</span>
             </div>
             <p style={{ margin: 0, color: 'var(--text-secondary, #94a3b8)', fontSize: '0.9rem', lineHeight: 1.5 }}>
-              Wholesale upstream prices are multiplied by this ratio to establish customer retail prices (e.g. <code>2.0×</code> = 2x wholesale cost).
+              Wholesale upstream prices are multiplied by this ratio to establish customer retail prices (e.g. <code>5.0×</code> = 5x wholesale cost).
               End users never see your cost basis or markup percentage. You can also configure <code>PRICE_MULTIPLIER</code> in <code>.env</code>.
             </p>
           </div>

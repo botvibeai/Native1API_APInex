@@ -128,51 +128,61 @@ export function resolveRouteSeo(
       canonicalPath: '/login',
       title: `Sign In to ${brand} — Unified AI Gateway & API Keys`,
       description: `Sign in to your ${brand} account to manage API keys, monitor wallet balance, view usage metrics, and route requests across over 50 AI models.`,
+      robots: 'noindex, nofollow',
     },
     '/register': {
       canonicalPath: '/register',
       title: `Create a ${brand} Account — Access Over 50 AI Models`,
       description: `Create a ${brand} developer account in seconds to get an API key, fund your USD wallet, and access over 50 AI models via one unified gateway.`,
+      robots: 'noindex, nofollow',
     },
     '/overview': {
       canonicalPath: '/overview',
       title: `${brand} Console — Workspace Overview & Token Usage`,
       description: `View your ${brand} USD workspace balance, active subscription pools, recent request latency, and API key status across over 50 AI models.`,
+      robots: 'noindex, nofollow',
     },
     '/keys': {
       canonicalPath: '/keys',
       title: `${brand} Console — API Key Management & Rate Limits`,
       description: `Create, rotate, and manage ${brand} gateway API keys for Cursor, Cline, Claude Code, and production applications across over 50 AI models.`,
+      robots: 'noindex, nofollow',
     },
     '/setup': {
       canonicalPath: '/setup',
       title: `${brand} Console — Quickstart SDK & IDE Connection`,
       description: `Configure Cursor, Cline, Claude Code, and OpenAI or Anthropic SDKs with your ${brand} API key and unified AI gateway endpoint in seconds.`,
+      robots: 'noindex, nofollow',
     },
     '/usage': {
       canonicalPath: '/usage',
       title: `${brand} Console — Request Logs & Cost Analytics`,
       description: `Inspect token consumption, model latency, and per-request spend breakdowns across over 50 AI models inside your ${brand} workspace.`,
+      robots: 'noindex, nofollow',
     },
     '/subscriptions': {
       canonicalPath: '/subscriptions',
       title: `${brand} Console — Subscription Plans & Quota Pools`,
       description: `Activate or renew prepaid USD subscription plans and track daily and monthly quota reset timers inside your ${brand} AI gateway workspace.`,
+      robots: 'noindex, nofollow',
     },
     '/billing': {
       canonicalPath: '/billing',
       title: `${brand} Console — Wallet Top-Ups & Payment History`,
       description: `Add USD wallet credits via PayPal, redeem prepaid voucher codes, and inspect billing receipts inside your ${brand} AI gateway account.`,
+      robots: 'noindex, nofollow',
     },
     '/rpm': {
       canonicalPath: '/rpm',
       title: `${brand} Console — Concurrency & RPM Throughput Plans`,
       description: `Upgrade your requests-per-minute tier and check live concurrency allocations for production traffic on the ${brand} LLM gateway.`,
+      robots: 'noindex, nofollow',
     },
     '/playground': {
       canonicalPath: '/playground',
       title: `${brand} Playground — Test Over 50 AI Models Live`,
       description: `Test prompts, inspect streaming responses, and compare latency across over 50 AI models directly inside the ${brand} interactive playground.`,
+      robots: 'noindex, nofollow',
     },
   }
 

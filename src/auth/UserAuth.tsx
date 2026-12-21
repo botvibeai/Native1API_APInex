@@ -45,12 +45,16 @@ export function UserAuth(props: UserAuthProps) {
   const [activeReferralCode, setActiveReferralCode] = useState<string | null>(() => getStoredReferralCode())
 
   async function refresh() {
-    const data = await userApi.me()
+    const data = await userApi.session()
     setUser(data.user)
   }
 
   useEffect(() => {
-    userApi.me().then((data) => setUser(data.user)).catch(() => setUser(null)).finally(() => setLoading(false))
+    userApi
+      .session()
+      .then((data) => setUser(data.authenticated ? data.user : null))
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false))
   }, [])
 
   useEffect(() => {
@@ -97,7 +101,7 @@ export function UserAuth(props: UserAuthProps) {
     <main className="auth-shell">
       <aside className="auth-rail">
         <Link to="/" className="auth-rail-brand">
-          <img src="/brand/mark.png" alt="" />
+          <img src="/brand/mark.png" alt="" width={28} height={28} />
           <span><BrandName /></span>
         </Link>
         <div className="auth-rail-copy">
@@ -114,7 +118,7 @@ export function UserAuth(props: UserAuthProps) {
         <div className="auth-panel-body">
           <div className="auth-panel-inner">
             <Link to="/" className="auth-mobile-brand">
-            <img src="/brand/mark.png" alt="" />
+            <img src="/brand/mark.png" alt="" width={28} height={28} />
             <span><BrandName /></span>
           </Link>
 
