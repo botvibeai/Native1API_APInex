@@ -30,13 +30,16 @@ const NAV: NavGroup[] = [
     ],
   },
   {
-    title: 'Models',
+    title: 'Models & Tools',
     items: [
       { to: '/docs/models', label: 'Catalog', end: true },
       { to: '/docs/models/chat', label: 'Chat' },
       { to: '/docs/models/responses', label: 'Responses' },
       { to: '/docs/models/messages', label: 'Messages' },
       { to: '/docs/models/decisions', label: 'Decisions' },
+      { to: '/docs/models/images', label: 'Images' },
+      { to: '/docs/models/videos', label: 'Videos' },
+      { to: '/docs/tools/voice', label: 'Voice (STT/TTS)' },
       { to: '/docs/models/connect', label: 'Connect' },
     ],
   },

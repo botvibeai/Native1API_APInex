@@ -2900,3 +2900,423 @@
     grid-template-columns: 1fr;
   }
 }
+
+.admin-crypto-card {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+  margin-bottom: 16px;
+}
+
+.admin-crypto-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-crypto-head h2 {
+  margin-top: 4px;
+  font-size: 18px;
+}
+
+.admin-crypto-head p {
+  max-width: 68ch;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.admin-crypto-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.admin-crypto-wallet-list {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-row {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.admin-crypto-wallet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-id strong {
+  display: block;
+  font-size: 14px;
+}
+
+.admin-crypto-wallet-id small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.admin-crypto-token-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-crypto-token-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.admin-crypto-wallet-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-input-wrap {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-crypto-wallet-input-wrap .input.is-invalid {
+  border-color: var(--danger);
+}
+
+.admin-crypto-valid {
+  font-size: 11.5px;
+}
+
+.admin-crypto-valid.is-ok {
+  color: #34d399;
+}
+
+.admin-crypto-valid.is-bad {
+  color: var(--danger);
+}
+
+.admin-crypto-qr-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.admin-crypto-qr-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-crypto-qr-meta code {
+  word-break: break-all;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.admin-crypto-qr-meta small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.crypto-qr-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  flex-shrink: 0;
+}
+
+.crypto-qr-empty {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.crypto-qr-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #7c3aed;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.crypto-qr-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.admin-crypto-review-card {
+  margin-bottom: 16px;
+}
+
+.admin-crypto-review-card .admin-card-header {
+  padding-bottom: 14px;
+}
+
+.admin-crypto-tx-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-crypto-review-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+
+.admin-crypto-card {
+  display: grid;
+  gap: 18px;
+  padding: 22px;
+  margin-bottom: 16px;
+}
+
+.admin-crypto-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-crypto-head h2 {
+  margin-top: 4px;
+  font-size: 18px;
+}
+
+.admin-crypto-head p {
+  max-width: 68ch;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.admin-crypto-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.admin-crypto-wallet-list {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-row {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.admin-crypto-wallet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-id strong {
+  display: block;
+  font-size: 14px;
+}
+
+.admin-crypto-wallet-id small {
+  display: block;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.admin-crypto-token-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.admin-crypto-token-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.admin-crypto-wallet-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-crypto-wallet-input-wrap {
+  display: grid;
+  gap: 6px;
+}
+
+.admin-crypto-wallet-input-wrap .input.is-invalid {
+  border-color: var(--danger);
+}
+
+.admin-crypto-valid {
+  font-size: 11.5px;
+}
+
+.admin-crypto-valid.is-ok {
+  color: #34d399;
+}
+
+.admin-crypto-valid.is-bad {
+  color: var(--danger);
+}
+
+.admin-crypto-qr-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.admin-crypto-qr-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-crypto-qr-meta code {
+  word-break: break-all;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.admin-crypto-qr-meta small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.crypto-qr-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  flex-shrink: 0;
+}
+
+.crypto-qr-empty {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.crypto-qr-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #7c3aed;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.crypto-qr-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.admin-crypto-review-card {
+  margin-bottom: 16px;
+}
+
+.admin-crypto-review-card .admin-card-header {
+  padding-bottom: 14px;
+}
+
+.admin-crypto-tx-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.admin-crypto-review-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+

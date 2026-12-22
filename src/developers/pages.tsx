@@ -669,6 +669,21 @@ Task: recommend a model for [describe workload], estimate cost for ~N input + M 
             <strong>/v1/decisions</strong>
             <span>Jev Group typed classification, moderation &amp; scoring</span>
           </Link>
+          <Link className="ref-tile" to="/docs/models/images">
+            <em>POST</em>
+            <strong>/v1/images/generations</strong>
+            <span>Image generation, edits &amp; variations</span>
+          </Link>
+          <Link className="ref-tile" to="/docs/models/videos">
+            <em>POST / GET</em>
+            <strong>/v1/videos</strong>
+            <span>Async video generation, polling &amp; MP4 download</span>
+          </Link>
+          <Link className="ref-tile" to="/docs/tools/voice">
+            <em>POST</em>
+            <strong>/v1/tools/voice/*</strong>
+            <span>Speech-to-text &amp; text-to-speech (+ /v1/audio/*)</span>
+          </Link>
           <Link className="ref-tile" to="/docs/models/connect">
             <em>Setup</em>
             <strong>IDE &amp; SDK</strong>
@@ -1769,3 +1784,407 @@ requires_openai_auth = true`}
     </div>
   )
 }
+
+const imageGenRows: ParamRow[] = [
+  {
+    name: 'model',
+    type: 'string',
+    required: true,
+    description: 'Image model ID: grok-imagine-2, gemini-3.1-flash-image, gpt-image-1, imagen-4, or flux-2-pro.',
+  },
+  {
+    name: 'prompt',
+    type: 'string',
+    required: true,
+    description: 'Natural-language visual description of the image to create or edit.',
+  },
+  {
+    name: 'n',
+    type: 'integer',
+    default: '1',
+    description: 'Number of candidate images to generate per request.',
+  },
+  {
+    name: 'size',
+    type: 'string',
+    default: '"1024x1024"',
+    description: 'Output resolution such as 1024x1024, 1536x1024, or 1024x1536 (provider-dependent).',
+  },
+  {
+    name: 'response_format',
+    type: 'string',
+    default: '"url"',
+    description: 'Return temporary hosted URLs ("url") or base64-encoded PNG data ("b64_json").',
+  },
+]
+
+const imageEditRows: ParamRow[] = [
+  {
+    name: 'model',
+    type: 'string',
+    required: true,
+    description: 'Image model ID supporting edits or variations (for example grok-imagine-2 or gpt-image-1).',
+  },
+  {
+    name: 'image',
+    type: 'file | string',
+    required: true,
+    description: 'Source PNG/JPEG/WEBP file upload via multipart/form-data (or base64 / URL when passing JSON).',
+  },
+  {
+    name: 'mask',
+    type: 'file',
+    description: 'Optional transparent PNG mask where alpha = 0 marks regions to regenerate.',
+  },
+  {
+    name: 'prompt',
+    type: 'string',
+    required: true,
+    description: 'Edit instructions describing what should replace or augment the masked region.',
+  },
+]
+
+export function DevModelsImagesPage() {
+  return (
+    <div className="ref-page">
+      <PageHeader
+        eyebrow="Models · Image"
+        title="Image Generation & Editing"
+        lead="OpenAI-compatible image generation, inpainting edits, and variations billed directly from your USD wallet."
+      />
+      <EndpointBadge method="POST" path="/v1/images/generations" />
+      <EndpointBadge method="POST" path="/v1/images/edits" />
+      <EndpointBadge method="POST" path="/v1/images/variations" />
+
+      <Section title="Available image models">
+        <div className="ref-table-wrap">
+          <table className="ref-table">
+            <thead>
+              <tr>
+                <th>Model ID</th>
+                <th>Name</th>
+                <th>Endpoints</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>grok-imagine-2</code></td>
+                <td>Grok Imagine 2</td>
+                <td>Generations, Edits, Variations</td>
+              </tr>
+              <tr>
+                <td><code>gemini-3.1-flash-image</code></td>
+                <td>Gemini 3.1 Flash Image</td>
+                <td>Generations, Edits</td>
+              </tr>
+              <tr>
+                <td><code>gpt-image-1</code></td>
+                <td>GPT Image 1</td>
+                <td>Generations, Edits, Variations</td>
+              </tr>
+              <tr>
+                <td><code>imagen-4</code></td>
+                <td>Imagen 4</td>
+                <td>Generations</td>
+              </tr>
+              <tr>
+                <td><code>flux-2-pro</code></td>
+                <td>Flux 2 Pro</td>
+                <td>Generations</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section title="Generation parameters">
+        <ParamTable rows={imageGenRows} />
+      </Section>
+
+      <Section title="Edit & variation parameters (multipart/form-data or JSON)">
+        <ParamTable rows={imageEditRows} />
+      </Section>
+
+      <Section title="Examples">
+        <CodeBlock
+          title="Generate image (cURL)"
+          code={`curl ${API_BASE()}/images/generations \\
+  -H "${AUTH_HEADER}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "grok-imagine-2",
+    "prompt": "Isometric obsidian microchip glowing cyan on matte slate",
+    "size": "1024x1024",
+    "response_format": "b64_json"
+  }'`}
+        />
+        <CodeBlock
+          title="Edit image with multipart/form-data"
+          code={`curl ${API_BASE()}/images/edits \\
+  -H "${AUTH_HEADER}" \\
+  -F "model=grok-imagine-2" \\
+  -F "image=@input.png" \\
+  -F "prompt=Replace background with minimalist studio lighting"`}
+        />
+        <CodeBlock
+          title="OpenAI Python SDK"
+          language="python"
+          code={`from openai import OpenAI
+
+client = OpenAI(base_url="${API_BASE()}", api_key="sk-…")
+res = client.images.generate(
+    model="grok-imagine-2",
+    prompt="Clean editorial product photograph of brushed aluminum hardware",
+    size="1024x1024",
+)
+print(res.data[0].url)`}
+        />
+      </Section>
+    </div>
+  )
+}
+
+const videoCreateRows: ParamRow[] = [
+  {
+    name: 'model',
+    type: 'string',
+    required: true,
+    description: 'Video model ID: veo-3.1, sora-2, kling-2.1, or grok-imagine-video.',
+  },
+  {
+    name: 'prompt',
+    type: 'string',
+    required: true,
+    description: 'Scene, camera motion, lighting, and subject description for video synthesis.',
+  },
+  {
+    name: 'seconds',
+    type: 'integer',
+    default: '5',
+    description: 'Clip duration in seconds (provider-dependent, typically 4 to 10 seconds).',
+  },
+  {
+    name: 'aspect_ratio',
+    type: 'string',
+    default: '"16:9"',
+    description: 'Frame ratio such as 16:9, 9:16, or 1:1.',
+  },
+  {
+    name: 'size',
+    type: 'string',
+    description: 'Optional resolution override (for example 1280x720 or 1920x1080).',
+  },
+]
+
+export function DevModelsVideosPage() {
+  return (
+    <div className="ref-page">
+      <PageHeader
+        eyebrow="Models · Video"
+        title="Video Generation & Polling"
+        lead="Create asynchronous video jobs, poll rendering progress, and stream finished MP4 assets through one unified API."
+      />
+      <EndpointBadge method="POST" path="/v1/videos" />
+      <EndpointBadge method="POST" path="/v1/videos/generations" />
+      <EndpointBadge method="GET" path="/v1/videos/:videoId" />
+      <EndpointBadge method="GET" path="/v1/videos/:videoId/content" />
+
+      <Section title="Available video models">
+        <div className="ref-table-wrap">
+          <table className="ref-table">
+            <thead>
+              <tr>
+                <th>Model ID</th>
+                <th>Name</th>
+                <th>Output</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>veo-3.1</code></td>
+                <td>Veo 3.1</td>
+                <td>MP4 + Native Audio</td>
+              </tr>
+              <tr>
+                <td><code>sora-2</code></td>
+                <td>Sora 2</td>
+                <td>MP4 Video</td>
+              </tr>
+              <tr>
+                <td><code>kling-2.1</code></td>
+                <td>Kling 2.1</td>
+                <td>MP4 Video</td>
+              </tr>
+              <tr>
+                <td><code>grok-imagine-video</code></td>
+                <td>Grok Imagine Video</td>
+                <td>MP4 Video</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      <Section title="Create video parameters">
+        <ParamTable rows={videoCreateRows} />
+      </Section>
+
+      <Section title="Workflow & examples">
+        <p>
+          Submit a job on <code className="ref-inline">POST /v1/videos</code> (or alias <code className="ref-inline">/v1/videos/generations</code>), poll <code className="ref-inline">GET /v1/videos/:videoId</code> until status reaches <code className="ref-inline">completed</code>, then download binary MP4 data from <code className="ref-inline">GET /v1/videos/:videoId/content</code>.
+        </p>
+        <CodeBlock
+          title="1. Start video job"
+          code={`curl ${API_BASE()}/videos \\
+  -H "${AUTH_HEADER}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "veo-3.1",
+    "prompt": "Slow drone flyover above mist-covered redwood trees at dawn",
+    "seconds": 8,
+    "aspect_ratio": "16:9"
+  }'`}
+        />
+        <CodeBlock
+          title="2. Poll status & download MP4"
+          code={`curl ${API_BASE()}/videos/vid_123 -H "${AUTH_HEADER}"
+curl -L ${API_BASE()}/videos/vid_123/content -H "${AUTH_HEADER}" -o output.mp4`}
+        />
+      </Section>
+    </div>
+  )
+}
+
+const voiceSttRows: ParamRow[] = [
+  {
+    name: 'model',
+    type: 'string',
+    default: '"nova-3"',
+    description: 'Speech-to-text model ID: nova-3 or whisper-1.',
+  },
+  {
+    name: 'url',
+    type: 'string',
+    description: 'Public HTTPS audio file URL when sending JSON instead of raw binary or multipart upload.',
+  },
+  {
+    name: 'language',
+    type: 'string',
+    description: 'Optional BCP-47 language hint (for example en, es, fr).',
+  },
+  {
+    name: 'smart_format / punctuate',
+    type: 'boolean',
+    default: 'true',
+    description: 'Enable intelligent punctuation, capitalization, and number formatting.',
+  },
+]
+
+const voiceTtsRows: ParamRow[] = [
+  {
+    name: 'model',
+    type: 'string',
+    default: '"aura-2-thalia-en"',
+    description: 'Voice synthesis model ID: aura-2-thalia-en, aura-2-andromeda-en, aura-2-estrella-es, tts-1, or tts-1-hd.',
+  },
+  {
+    name: 'text / input',
+    type: 'string',
+    required: true,
+    description: 'Text to synthesize (up to 20,000 characters per call). Accepts either text (APInex) or input (OpenAI).',
+  },
+  {
+    name: 'encoding',
+    type: 'string',
+    default: '"mp3"',
+    description: 'Output codec: mp3, wav, opus, linear16, or mulaw.',
+  },
+  {
+    name: 'response_format',
+    type: 'string',
+    default: '"json"',
+    description: 'Use "json" for { object: "audio", audio_base64, usage } or "audio" for raw binary bytes.',
+  },
+]
+
+export function DevModelsVoicePage() {
+  return (
+    <div className="ref-page">
+      <PageHeader
+        eyebrow="Tools · Voice"
+        title="Voice STT & TTS"
+        lead="Unified speech-to-text transcription and text-to-speech synthesis supporting both APInex Tool paths and OpenAI /v1/audio/* compatibility routes."
+      />
+      <EndpointBadge method="POST" path="/v1/tools/voice/stt" />
+      <EndpointBadge method="POST" path="/v1/audio/transcriptions" />
+      <EndpointBadge method="POST" path="/v1/tools/voice/tts" />
+      <EndpointBadge method="POST" path="/v1/audio/speech" />
+      <EndpointBadge method="GET" path="/v1/tools" />
+
+      <Section title="Billing rates">
+        <ul>
+          <li>
+            <strong>Speech-to-Text (STT)</strong>: <strong>400 tokens per second</strong> (minimum 1 second, rounded up) using <code className="ref-inline">nova-3</code> or <code className="ref-inline">whisper-1</code>.
+          </li>
+          <li>
+            <strong>Text-to-Speech (TTS)</strong>: <strong>60 tokens per character</strong> (up to 20,000 characters per request) using <code className="ref-inline">aura-2-thalia-en</code>, <code className="ref-inline">aura-2-andromeda-en</code>, <code className="ref-inline">aura-2-estrella-es</code>, <code className="ref-inline">tts-1</code>, or <code className="ref-inline">tts-1-hd</code>.
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="Speech-to-Text parameters">
+        <p>
+          Send JSON <code className="ref-inline">{'{ "url": "https://...", "model": "nova-3" }'}</code>, raw binary audio (<code className="ref-inline">Content-Type: audio/mpeg</code>, <code className="ref-inline">audio/ogg</code>, <code className="ref-inline">audio/wav</code>) with query params, or <code className="ref-inline">multipart/form-data</code> file uploads.
+        </p>
+        <ParamTable rows={voiceSttRows} />
+        <CodeBlock
+          title="Transcribe via URL (APInex style)"
+          code={`curl ${API_BASE()}/tools/voice/stt \\
+  -H "${AUTH_HEADER}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "url": "https://example.com/sample.mp3",
+    "model": "nova-3",
+    "smart_format": true,
+    "punctuate": true
+  }'`}
+        />
+        <CodeBlock
+          title="Transcribe uploaded file (OpenAI compatible)"
+          code={`curl ${API_BASE()}/audio/transcriptions \\
+  -H "${AUTH_HEADER}" \\
+  -F "file=@sample.ogg" \\
+  -F "model=whisper-1"`}
+        />
+      </Section>
+
+      <Section title="Text-to-Speech parameters">
+        <ParamTable rows={voiceTtsRows} />
+        <CodeBlock
+          title="Synthesize JSON base64 response (APInex style)"
+          code={`curl ${API_BASE()}/tools/voice/tts \\
+  -H "${AUTH_HEADER}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "text": "Welcome to ${siteName()} Voice.",
+    "model": "aura-2-thalia-en",
+    "encoding": "mp3",
+    "response_format": "json"
+  }'`}
+        />
+        <CodeBlock
+          title="Synthesize binary audio stream (OpenAI compatible)"
+          code={`curl ${API_BASE()}/audio/speech \\
+  -H "${AUTH_HEADER}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "tts-1",
+    "input": "Streaming speech output from ${siteName()}.",
+    "voice": "alloy"
+  }' --output speech.mp3`}
+        />
+      </Section>
+    </div>
+  )
+}
+

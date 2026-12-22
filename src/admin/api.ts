@@ -219,6 +219,7 @@ export const adminApi = {
       }
       fairness: { rpmFree: number; rpmSubscription: number; subscriberPriority: boolean }
       links?: { telegram: string; x: string; telegramSupport: string }
+      cryptoWallets?: AdminCryptoWallet[]
     }>('/api/admin/settings'),
   fairnessQueueStats: () =>
     request<{
@@ -239,6 +240,22 @@ export const adminApi = {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  updateCryptoWallets: (wallets: Array<{ key: string; enabled: boolean; address: string }>) =>
+    request<{ ok: boolean; wallets: AdminCryptoWallet[] }>('/api/admin/settings/crypto-wallets', {
+      method: 'PATCH',
+      body: JSON.stringify({ wallets }),
+    }),
+  cryptoPayments: () =>
+    request<{ payments: AdminCryptoOrder[] }>('/api/admin/crypto/payments'),
+  reviewCryptoPayment: (
+    flow: 'topup' | 'subscription' | 'rpm',
+    paymentId: string,
+    body: { action: 'verify' | 'approve' | 'reject'; reason?: string },
+  ) =>
+    request<{ ok: boolean; status?: string; credited?: boolean; already?: boolean }>(
+      `/api/admin/crypto/payments/${encodeURIComponent(flow)}/${encodeURIComponent(paymentId)}/review`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
 
   updateTelegramBonus: (body: { enabled: boolean; bonusUsd?: number; bonusTokens?: number }) =>
     request<{ ok: boolean; settings: { enabled: boolean; bonusUsd?: number; bonusTokens: number } }>(
@@ -484,4 +501,43 @@ export type AdminSubscriptionsOverview = {
   active: AdminActiveSubscription[]
   payMethods: AdminSubscriptionPayMethod[]
   solanaConfigured?: boolean
+}
+
+export type AdminCryptoWallet = {
+  key: 'trx' | 'usdt_tron' | 'sol' | 'usdc_base'
+  token: 'TRX' | 'USDT' | 'SOL' | 'USDC'
+  network: string
+  networkFull: string
+  chain: 'tron' | 'solana' | 'base'
+  decimals: number
+  displayDecimals: number
+  contract: string | null
+  defaultAddress: string
+  stablecoin: boolean
+  accentColor: string
+  explorerTxPrefix: string
+  enabled: boolean
+  address: string
+}
+
+export type AdminCryptoOrder = {
+  id: string
+  orderId: string
+  flow: 'topup' | 'subscription' | 'rpm'
+  userId: string
+  userEmail: string
+  amountCents: number
+  amountUsd: number
+  assetKey: string
+  token: string
+  network: string
+  address: string
+  payAmount: string
+  txHash: string | null
+  explorerUrl: string | null
+  senderNote: string | null
+  status: string
+  uiStatus: string
+  creditedAt: string | null
+  createdAt: string
 }

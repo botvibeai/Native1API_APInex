@@ -1,16 +1,32 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Native1API",
-  "version": "1.0.0",
-  "description": "Unified AI gateway and multi-protocol LLM gateway with over 50 AI models, compatible with OpenAI, Anthropic, and Gemini SDKs.",
+  "version": "1.1.0",
+  "description": "Unified AI gateway and multi-protocol LLM & multimodal gateway with over 65 AI models across text, decisions, image generation, video generation, and voice STT/TTS.",
   "homepage_url": "https://native1api.com",
   "api": {
     "type": "openapi",
-    "url": "https://native1api.com/v1/models"
+    "url": "https://native1api.com/v1/models",
+    "tools_url": "https://native1api.com/v1/tools",
+    "public_catalog_url": "https://native1api.com/api/public/models"
+  },
+  "discovery": {
+    "llms_txt": "https://native1api.com/llms.txt",
+    "llms_full_txt": "https://native1api.com/llms-full.txt",
+    "for_ai": "https://native1api.com/for-ai.md",
+    "models_markdown": "https://native1api.com/models.md",
+    "pricing_markdown": "https://native1api.com/pricing.md"
   },
   "capabilities": {
     "chat": true,
     "completions": true,
+    "responses": true,
+    "messages": true,
+    "decisions": true,
+    "images": true,
+    "videos": true,
+    "voice_stt": true,
+    "voice_tts": true,
     "streaming": true
   },
   "auth": {

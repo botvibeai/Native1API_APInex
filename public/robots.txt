@@ -38,6 +38,11 @@ Allow: /
 User-agent: *
 Content-Signal: search=yes, ai-input=yes, ai-train=no, use=reference
 Allow: /
+Allow: /api/public/
+Allow: /llms.txt
+Allow: /llms-full.txt
+Allow: /for-ai
+Allow: /for-ai.md
 Disallow: /admin/
 Disallow: /app/
 Disallow: /billing/

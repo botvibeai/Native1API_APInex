@@ -364,9 +364,25 @@ const POSTGRES_BOOTSTRAP_DDL = `
     actually_paid TEXT,
     credited_usd_cents INTEGER,
     credited_at TEXT,
+    pay_address TEXT,
+    pay_network TEXT,
+    expected_raw_amount TEXT,
+    token_contract TEXT,
+    price_usd DOUBLE PRECISION,
+    payer_wallet TEXT,
+    sender_note TEXT,
+    expires_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS pay_address TEXT;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS pay_network TEXT;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS expected_raw_amount TEXT;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS token_contract TEXT;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS price_usd DOUBLE PRECISION;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS payer_wallet TEXT;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS sender_note TEXT;
+  ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS expires_at TEXT;
 
   CREATE TABLE IF NOT EXISTS subscription_payments (
     id TEXT PRIMARY KEY,
@@ -392,9 +408,15 @@ const POSTGRES_BOOTSTRAP_DDL = `
     plan_token_limit BIGINT,
     invoice_id TEXT,
     invoice_url TEXT,
+    pay_network TEXT,
+    sender_note TEXT,
+    expires_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS pay_network TEXT;
+  ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS sender_note TEXT;
+  ALTER TABLE subscription_payments ADD COLUMN IF NOT EXISTS expires_at TEXT;
   CREATE INDEX IF NOT EXISTS idx_subscription_payments_user ON subscription_payments (user_id, created_at);
 
   CREATE TABLE IF NOT EXISTS rpm_grants (
@@ -425,9 +447,17 @@ const POSTGRES_BOOTSTRAP_DDL = `
     provider TEXT DEFAULT 'paypal',
     invoice_id TEXT,
     invoice_url TEXT,
+    asset TEXT,
+    pay_network TEXT,
+    sender_note TEXT,
+    expires_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  ALTER TABLE rpm_payments ADD COLUMN IF NOT EXISTS asset TEXT;
+  ALTER TABLE rpm_payments ADD COLUMN IF NOT EXISTS pay_network TEXT;
+  ALTER TABLE rpm_payments ADD COLUMN IF NOT EXISTS sender_note TEXT;
+  ALTER TABLE rpm_payments ADD COLUMN IF NOT EXISTS expires_at TEXT;
   CREATE INDEX IF NOT EXISTS idx_rpm_payments_user ON rpm_payments(user_id, created_at);
 
   CREATE TABLE IF NOT EXISTS wallet_purchases (

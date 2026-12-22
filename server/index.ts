@@ -14,11 +14,15 @@ import { startPaymentInvoiceExpiryJob } from './paymentExpiry.js'
 import { ensureDbBootstrap } from './db.js'
 import { sanitizeErrorMessage } from './upstreamFallback.js'
 import { publicBrand } from '../shared/brand.js'
-import { applySeoToHtml } from './seoHtml.js'
+import { applySeoToHtml, loadSeoCatalogSnapshot } from './seoHtml.js'
 import {
   CONTENT_SIGNAL_HEADER,
+  estimateMarkdownTokens,
   isPublicMarkdownRoute,
+  normalizeMarkdownRequestPath,
   prefersMarkdown,
+  renderLlmsTxt,
+  renderModelLlmsTxt,
   renderRouteMarkdown,
 } from './agentMarkdown.js'
 
@@ -342,6 +346,59 @@ const isCompiledBuild =
   Boolean(process.argv[1]?.includes('dist-server'))
 const isProd = process.env.NODE_ENV === 'production' || (isCompiledBuild && hasDist)
 
+// Dynamic crawler / AI Deep Research endpoints (always served live from DB in both dev and prod)
+app.get('/llms.txt', async (request, reply) => {
+  await ensureAppBootstrapped()
+  const content = await renderLlmsTxt(false)
+  reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+  reply.header('x-markdown-tokens', String(estimateMarkdownTokens(content)))
+  reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  reply.type('text/plain; charset=utf-8')
+  return reply.send(request.method === 'HEAD' ? '' : content)
+})
+
+app.get('/llms-full.txt', async (request, reply) => {
+  await ensureAppBootstrapped()
+  const content = await renderLlmsTxt(true)
+  reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+  reply.header('x-markdown-tokens', String(estimateMarkdownTokens(content)))
+  reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  reply.type('text/plain; charset=utf-8')
+  return reply.send(request.method === 'HEAD' ? '' : content)
+})
+
+app.get('/for-ai.md', async (request, reply) => {
+  await ensureAppBootstrapped()
+  const { markdown, tokens } = await renderRouteMarkdown('/for-ai')
+  reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+  reply.header('x-markdown-tokens', String(tokens))
+  reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  reply.type('text/markdown; charset=utf-8')
+  return reply.send(request.method === 'HEAD' ? '' : markdown)
+})
+
+app.addHook('onRequest', async (request, reply) => {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return
+  const pathOnly = (request.url || '').split('?')[0].split('#')[0]
+  if (!pathOnly.startsWith('/models/') || !pathOnly.endsWith('/llms.txt')) return
+  const rawSlug = pathOnly.slice('/models/'.length, -'/llms.txt'.length)
+  if (!rawSlug) return
+  let slug = rawSlug
+  try {
+    slug = decodeURIComponent(rawSlug)
+  } catch {
+    return reply.code(400).send('Invalid model path')
+  }
+  await ensureAppBootstrapped()
+  const content = await renderModelLlmsTxt(slug)
+  if (!content) return reply.code(404).send('Model not found')
+  reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
+  reply.header('x-markdown-tokens', String(estimateMarkdownTokens(content)))
+  reply.header('Cache-Control', 'public, max-age=60, stale-while-revalidate=300')
+  reply.type('text/plain; charset=utf-8')
+  return reply.send(request.method === 'HEAD' ? '' : content)
+})
+
 // In dev mode (Vite middleware) or when dist/ is missing, serve sitemap.xml and robots.txt directly.
 // In prod mode with dist/, @fastify/static serves them directly from dist/ (copied from public/ during vite build).
 if (!isProd || !hasDist) {
@@ -356,24 +413,6 @@ if (!isProd || !hasDist) {
 
   app.get('/robots.txt', async (_req, reply) => {
     const p = resolve(process.cwd(), 'public/robots.txt')
-    if (existsSync(p)) {
-      reply.type('text/plain; charset=utf-8')
-      return reply.send(readFileSync(p, 'utf-8'))
-    }
-    return reply.code(404).send('Not Found')
-  })
-
-  app.get('/llms.txt', async (_req, reply) => {
-    const p = resolve(process.cwd(), 'public/llms.txt')
-    if (existsSync(p)) {
-      reply.type('text/plain; charset=utf-8')
-      return reply.send(readFileSync(p, 'utf-8'))
-    }
-    return reply.code(404).send('Not Found')
-  })
-
-  app.get('/llms-full.txt', async (_req, reply) => {
-    const p = resolve(process.cwd(), 'public/llms-full.txt')
     if (existsSync(p)) {
       reply.type('text/plain; charset=utf-8')
       return reply.send(readFileSync(p, 'utf-8'))
@@ -421,10 +460,13 @@ const sendAgentMarkdownIfRequested = async (
 ) => {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null
   const url = request.url || '/'
+  const pathOnly = url.split('?')[0].split('#')[0].trim()
+  const explicitMd = pathOnly.endsWith('.md')
   if (!isPublicMarkdownRoute(url)) return null
-  if (!prefersMarkdown(request.headers.accept)) return null
+  if (!explicitMd && !prefersMarkdown(request.headers.accept)) return null
   await ensureAppBootstrapped()
-  const { markdown, tokens } = await renderRouteMarkdown(url)
+  const normalizedPath = normalizeMarkdownRequestPath(url)
+  const { markdown, tokens } = await renderRouteMarkdown(normalizedPath)
   reply.header('Vary', 'Accept')
   reply.header('x-markdown-tokens', String(tokens))
   reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
@@ -437,13 +479,15 @@ if (isProd) {
   const { default: fastifyStatic } = await import('@fastify/static')
   if (hasDist) {
     const distIndexPath = resolve(distDir, 'index.html')
-    const distIndexTemplate = existsSync(distIndexPath) ? readFileSync(distIndexPath, 'utf-8') : ''
-    const sendProdSpaHtml = (url: string, method: string, reply: import('fastify').FastifyReply) => {
+    const distIndexTemplate = existsSync(distDir) && existsSync(distIndexPath) ? readFileSync(distIndexPath, 'utf-8') : ''
+    const sendProdSpaHtml = async (url: string, method: string, reply: import('fastify').FastifyReply) => {
       if (!distIndexTemplate) {
         return reply.code(404).send('Not Found')
       }
+      await ensureAppBootstrapped()
+      const snapshot = await loadSeoCatalogSnapshot()
       const brand = publicBrand()
-      const html = applySeoToHtml(distIndexTemplate, url, brand.name, brand.siteUrl)
+      const html = applySeoToHtml(distIndexTemplate, url, brand.name, brand.siteUrl, snapshot)
       reply.header('Vary', 'Accept')
       reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
       reply.header('Cache-Control', 'public, max-age=0, must-revalidate')
@@ -561,11 +605,13 @@ if (isProd) {
 
     if ((request.method === 'GET' || request.method === 'HEAD') && !isAssetOrModule && wantsHtml) {
       try {
+        await ensureAppBootstrapped()
+        const snapshot = await loadSeoCatalogSnapshot()
         const indexPath = resolve(process.cwd(), 'index.html')
         const rawTemplate = readFileSync(indexPath, 'utf-8')
         const transformed = await vite.transformIndexHtml(url, rawTemplate)
         const brand = publicBrand()
-        const html = applySeoToHtml(transformed, url, brand.name, brand.siteUrl)
+        const html = applySeoToHtml(transformed, url, brand.name, brand.siteUrl, snapshot)
         reply.header('Vary', 'Accept')
         reply.header('Content-Signal', CONTENT_SIGNAL_HEADER)
         reply.header('Cache-Control', 'no-cache')

@@ -13,6 +13,12 @@ import {
   isValidModelName,
   sanitizeModelName,
 } from '../shared/modelValidation.js'
+import {
+  isDecisionLikeModelId,
+  isImageModelId,
+  isVideoModelId,
+  isVoiceModelId,
+} from '../shared/modalities.js'
 
 export {
   displayNameFromId,
@@ -41,6 +47,9 @@ export const MODEL_CATEGORIES = [
   'Mimo',
   'Tencent',
   'Muse',
+  'Image',
+  'Video',
+  'Voice',
   'Uncensored Group',
   'Jev Group',
 ] as const
@@ -50,18 +59,12 @@ export const FAMILY_CATEGORIES = MODEL_CATEGORIES.filter((name) => name !== 'Fre
 export type FamilyCategory = (typeof FAMILY_CATEGORIES)[number]
 
 export function isDecisionCatalogModelId(modelId: string | null | undefined): boolean {
-  const lower = String(modelId ?? '').trim().toLowerCase()
-  return (
-    lower.includes('jev') ||
-    lower.includes('drex') ||
-    lower.includes('subq') ||
-    lower.includes('typesafe') ||
-    lower.includes('decision')
-  )
+  return isDecisionLikeModelId(modelId)
 }
 
 export function isSupportedGptModel(modelId: string) {
   const normalized = modelId.trim().toLowerCase()
+  if (isImageModelId(normalized) || isVideoModelId(normalized) || isVoiceModelId(normalized)) return true
   const isOpenAi = normalized.includes('openai') || normalized.includes('gpt') || normalized.includes('codex')
   if (!isOpenAi) return true
 
@@ -74,6 +77,7 @@ export function isSupportedGptModel(modelId: string) {
 
 export function isSupportedGeminiModel(modelId: string) {
   const normalized = modelId.trim().toLowerCase()
+  if (isImageModelId(normalized) || isVideoModelId(normalized) || isVoiceModelId(normalized)) return true
   const isGemini = normalized.includes('gemini') || normalized.includes('google-antigravity') || normalized.includes('agy-')
   if (!isGemini) return true
 
@@ -91,18 +95,31 @@ export const CATEGORY_MATCHERS: Record<ModelCategory, (modelId: string) => boole
   Free: () => false,
   'Uncensored Group': (modelId) => modelId.includes('uncensored'),
   'Jev Group': (modelId) => isDecisionCatalogModelId(modelId),
+  Video: (modelId) => isVideoModelId(modelId),
+  Image: (modelId) => isImageModelId(modelId),
+  Voice: (modelId) => isVoiceModelId(modelId),
   Gemini: (modelId) =>
     !modelId.includes('uncensored') &&
+    !isImageModelId(modelId) &&
+    !isVideoModelId(modelId) &&
+    !isVoiceModelId(modelId) &&
     (modelId.includes('gemini') || modelId.includes('google-antigravity') || modelId.includes('agy-')),
   Kimi: (modelId) => !modelId.includes('uncensored') && modelId.includes('kimi'),
   GPT: (modelId) =>
     !modelId.includes('uncensored') &&
     !isDecisionCatalogModelId(modelId) &&
+    !isImageModelId(modelId) &&
+    !isVideoModelId(modelId) &&
+    !isVoiceModelId(modelId) &&
     (modelId.includes('openai') || modelId.includes('gpt') || modelId.includes('codex')),
   Claude: (modelId) => !modelId.includes('uncensored') && (modelId.includes('anthropic') || modelId.includes('claude')),
   DeepSeek: (modelId) => !modelId.includes('uncensored') && modelId.includes('deepseek'),
   GLM: (modelId) => !modelId.includes('uncensored') && (modelId.includes('glm') || modelId.includes('zhipu')),
-  Grok: (modelId) => !modelId.includes('uncensored') && (modelId.includes('grok') || modelId.includes('xai')),
+  Grok: (modelId) =>
+    !modelId.includes('uncensored') &&
+    !isImageModelId(modelId) &&
+    !isVideoModelId(modelId) &&
+    (modelId.includes('grok') || modelId.includes('xai')),
   MiniMax: (modelId) => !modelId.includes('uncensored') && modelId.includes('minimax'),
   Mimo: (modelId) => !modelId.includes('uncensored') && modelId.includes('mimo'),
   Tencent: (modelId) =>
@@ -120,6 +137,9 @@ export function familyFromUpstreamId(upstreamId: string | null | undefined): Fam
   if (!raw) return null
   if (CATEGORY_MATCHERS['Jev Group'](raw)) return 'Jev Group'
   if (CATEGORY_MATCHERS['Uncensored Group'](raw)) return 'Uncensored Group'
+  if (CATEGORY_MATCHERS.Video(raw)) return 'Video'
+  if (CATEGORY_MATCHERS.Image(raw)) return 'Image'
+  if (CATEGORY_MATCHERS.Voice(raw)) return 'Voice'
   for (const family of FAMILY_CATEGORIES) {
     if (CATEGORY_MATCHERS[family](raw)) return family
   }
@@ -139,6 +159,9 @@ export function providerForTokenWeight(
   if (currentNorm === 'uncensored group' || currentNorm === 'uncensored') {
     return 'Uncensored Group'
   }
+  if (currentNorm === 'image') return 'Image'
+  if (currentNorm === 'video') return 'Video'
+  if (currentNorm === 'voice' || currentNorm === 'audio') return 'Voice'
   return familyFromUpstreamId(upstreamId) ?? currentProvider?.trim() ?? 'GPT'
 }
 
@@ -786,6 +809,7 @@ export const APINEX_CATALOG_DEFAULTS: Record<string, ApinexCatalogSpec> = {
   'free/kimi-k3': { name: 'Kimi K3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 6, allowFree: true },
   'free/glm-5.3-flash': { name: 'GLM-5.3 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
   'free/deepseek-v4.1-flash': { name: 'Deepseek V4.1 Flash 1017', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
+  'free/deepseek-v4.1-flash-1214': { name: 'Deepseek V4.1 Flash 1214', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
   'free/muse-spark-1.3': { name: 'Muse Spark 1.3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 4, allowFree: true },
   'free/glm-5.3': { name: 'GLM 5.3', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 6, allowFree: true },
   'free/deepseek-v4-flash-0731': { name: 'Deepseek V4 Flash', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 5, allowFree: true },
@@ -819,6 +843,23 @@ export const APINEX_CATALOG_DEFAULTS: Record<string, ApinexCatalogSpec> = {
   'gpt-6-luna-decisions': { name: 'GPT-6 Luna (Decisions)', provider: 'Jev Group', contextWindow: '1M', dollarsPer1M: 0.1, outputDollarsPer1M: 0, tokenWeight: 0 },
   'free/jev-1.13': { name: 'Jev 1.13', provider: 'Free', contextWindow: '64K', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 1 },
   'free/minimax-m3.1': { name: 'MiniMax M3.1', provider: 'Free', contextWindow: '1M', dollarsPer1M: 0, outputDollarsPer1M: 0, tokenWeight: 1 },
+  // Multimodal Image, Video, and Voice models (APInex + OpenAI standard slugs)
+  'grok-imagine-2': { name: 'Grok Imagine 2', provider: 'Image', contextWindow: 'Image Gen', dollarsPer1M: 0.07, outputDollarsPer1M: 0.07, tokenWeight: 0, allowFree: false },
+  'gemini-3.1-flash-image': { name: 'Gemini 3.1 Flash Image', provider: 'Image', contextWindow: 'Image Gen', dollarsPer1M: 0.08, outputDollarsPer1M: 0.08, tokenWeight: 0, allowFree: false },
+  'gpt-image-1': { name: 'GPT Image 1', provider: 'Image', contextWindow: 'Image Gen', dollarsPer1M: 0.12, outputDollarsPer1M: 0.12, tokenWeight: 0, allowFree: false },
+  'imagen-4': { name: 'Imagen 4', provider: 'Image', contextWindow: 'Image Gen', dollarsPer1M: 0.10, outputDollarsPer1M: 0.10, tokenWeight: 0, allowFree: false },
+  'flux-2-pro': { name: 'Flux 2 Pro', provider: 'Image', contextWindow: 'Image Gen', dollarsPer1M: 0.09, outputDollarsPer1M: 0.09, tokenWeight: 0, allowFree: false },
+  'veo-3.1': { name: 'Veo 3.1', provider: 'Video', contextWindow: '1080p · 8s', dollarsPer1M: 0.40, outputDollarsPer1M: 0.40, tokenWeight: 0, allowFree: false },
+  'sora-2': { name: 'Sora 2', provider: 'Video', contextWindow: '1080p · 12s', dollarsPer1M: 0.35, outputDollarsPer1M: 0.35, tokenWeight: 0, allowFree: false },
+  'kling-2.1': { name: 'Kling 2.1', provider: 'Video', contextWindow: '1080p · 10s', dollarsPer1M: 0.25, outputDollarsPer1M: 0.25, tokenWeight: 0, allowFree: false },
+  'grok-imagine-video': { name: 'Grok Imagine Video', provider: 'Video', contextWindow: '720p · 6s', dollarsPer1M: 0.20, outputDollarsPer1M: 0.20, tokenWeight: 0, allowFree: false },
+  'nova-3': { name: 'Nova 3 STT', provider: 'Voice', contextWindow: 'STT · 400 tok/s', dollarsPer1M: 0.04, outputDollarsPer1M: 0, tokenWeight: 0, allowFree: true },
+  'whisper-1': { name: 'Whisper 1 STT', provider: 'Voice', contextWindow: 'STT · 400 tok/s', dollarsPer1M: 0.06, outputDollarsPer1M: 0, tokenWeight: 0, allowFree: true },
+  'aura-2-thalia-en': { name: 'Aura 2 Thalia EN', provider: 'Voice', contextWindow: 'TTS · 60 tok/ch', dollarsPer1M: 0.06, outputDollarsPer1M: 0.06, tokenWeight: 0, allowFree: true },
+  'aura-2-andromeda-en': { name: 'Aura 2 Andromeda EN', provider: 'Voice', contextWindow: 'TTS · 60 tok/ch', dollarsPer1M: 0.06, outputDollarsPer1M: 0.06, tokenWeight: 0, allowFree: true },
+  'aura-2-estrella-es': { name: 'Aura 2 Estrella ES', provider: 'Voice', contextWindow: 'TTS · 60 tok/ch', dollarsPer1M: 0.06, outputDollarsPer1M: 0.06, tokenWeight: 0, allowFree: true },
+  'tts-1': { name: 'OpenAI TTS-1', provider: 'Voice', contextWindow: 'TTS · 60 tok/ch', dollarsPer1M: 0.06, outputDollarsPer1M: 0.06, tokenWeight: 0, allowFree: true },
+  'tts-1-hd': { name: 'OpenAI TTS-1 HD', provider: 'Voice', contextWindow: 'TTS · 60 tok/ch', dollarsPer1M: 0.12, outputDollarsPer1M: 0.12, tokenWeight: 0, allowFree: true },
 }
 
 async function fetchApinexPublicMetadata(proxyIndex: number | null = null): Promise<Map<string, ApinexCatalogSpec>> {

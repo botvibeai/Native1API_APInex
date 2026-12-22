@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ProviderIcon } from './ProviderIcon'
 import { apiBase } from '../lib/brand'
+import { isVoiceSttModelId, primaryEndpointForModel, resolveModelModality } from '../../shared/modalities'
 import '../pages/Landing.css'
 import '../pages/Status.css'
 import './ModelPreview.css'
@@ -152,30 +153,13 @@ export function ModelPreviewModal({
   )
 }
 
-function isDecisionPreviewModel(model: ChatModel) {
-  const lowerId = model.id.trim().toLowerCase()
-  const lowerCat = model.catalogId.trim().toLowerCase()
-  const lowerProv = model.provider.trim().toLowerCase()
-  return (
-    lowerProv === 'jev group' ||
-    lowerProv === 'jev' ||
-    lowerProv === 'decisions' ||
-    lowerId.includes('jev-') ||
-    lowerCat.includes('jev-') ||
-    lowerId.includes('drex') ||
-    lowerCat.includes('drex') ||
-    lowerId.includes('subq') ||
-    lowerCat.includes('subq') ||
-    lowerId.includes('decision') ||
-    lowerCat.includes('decision')
-  )
-}
-
 function ChatBody({ model, onCopy }: { model: ChatModel; onCopy: (text: string) => void }) {
   const [lang, setLang] = useState<CodeLang>('curl')
   const [copiedCode, setCopiedCode] = useState(false)
   const [statusModel, setStatusModel] = useState<StatusModel | null>(() => findStatusModel(statusModelsCache, model))
-  const isDecision = isDecisionPreviewModel(model)
+  const modality = resolveModelModality(model.provider, model.catalogId || model.id)
+  const isStt = modality === 'voice' && isVoiceSttModelId(model.catalogId || model.id)
+  const endpointPath = primaryEndpointForModel(model.provider, model.catalogId || model.id).replace(/^\/v1/, '')
 
   useEffect(() => {
     let cancelled = false
@@ -191,9 +175,9 @@ function ChatBody({ model, onCopy }: { model: ChatModel; onCopy: (text: string) 
   }, [model])
 
   function getCodeText() {
-    if (lang === 'python') return pythonSnippet(model.id, isDecision)
-    if (lang === 'node') return nodeSnippet(model.id, isDecision)
-    return curlText(model.id, isDecision)
+    if (lang === 'python') return pythonSnippet(model.id, modality, isStt)
+    if (lang === 'node') return nodeSnippet(model.id, modality, isStt)
+    return curlText(model.id, modality, isStt)
   }
 
   return (
@@ -261,7 +245,7 @@ function ChatBody({ model, onCopy }: { model: ChatModel; onCopy: (text: string) 
       <section className="mp-try" aria-label="Try via API">
         <div className="mp-sandbox-header">
           <div className="mp-sandbox-title">
-            <span>API Playground & Integration</span>
+            <span>API Playground &amp; Integration</span>
           </div>
 
           <div className="mp-sandbox-controls">
@@ -326,7 +310,7 @@ function ChatBody({ model, onCopy }: { model: ChatModel; onCopy: (text: string) 
               <span />
               <span />
             </div>
-            <span className="mp-terminal-endpoint">POST {apiBase()}/{isDecision ? 'decisions' : 'chat/completions'}</span>
+            <span className="mp-terminal-endpoint">POST {apiBase()}{endpointPath}</span>
             <span className="mp-terminal-target">{model.id}</span>
           </div>
           <pre className="mp-code-pre">
@@ -338,9 +322,54 @@ function ChatBody({ model, onCopy }: { model: ChatModel; onCopy: (text: string) 
   )
 }
 
-function pythonSnippet(modelId: string, isDecision = false) {
+function pythonSnippet(modelId: string, modality: string, isStt = false) {
   const token = '$NATIVE1API_API_KEY'
-  if (isDecision) {
+  if (modality === 'image') {
+    return `from openai import OpenAI
+
+client = OpenAI(api_key="${token}", base_url="${apiBase()}")
+res = client.images.generate(
+    model="${modelId}",
+    prompt="Minimalist glowing server architecture, isometric 3D",
+    size="1024x1024",
+)
+print(res.data[0].url or len(res.data[0].b64_json))`
+  }
+  if (modality === 'video') {
+    return `import requests
+
+res = requests.post(
+    "${apiBase()}/videos",
+    headers={"Authorization": "Bearer ${token}"},
+    json={
+        "model": "${modelId}",
+        "prompt": "Smooth drone flyover above misty mountains at dawn",
+        "seconds": 8,
+    },
+)
+print(res.json())`
+  }
+  if (modality === 'voice') {
+    if (isStt) {
+      return `import requests
+
+res = requests.post(
+    "${apiBase()}/tools/voice/stt",
+    headers={"Authorization": "Bearer ${token}"},
+    json={"url": "https://example.com/audio.mp3", "model": "${modelId}", "smart_format": True},
+)
+print(res.json())`
+    }
+    return `import requests
+
+res = requests.post(
+    "${apiBase()}/tools/voice/tts",
+    headers={"Authorization": "Bearer ${token}"},
+    json={"text": "Welcome to Native1API Voice.", "model": "${modelId}", "encoding": "mp3", "response_format": "json"},
+)
+print(res.json()["content_type"])`
+  }
+  if (modality === 'decision') {
     return `import requests
 
 response = requests.post(
@@ -373,9 +402,44 @@ response = client.chat.completions.create(
 print(response.choices[0].message.content)`
 }
 
-function nodeSnippet(modelId: string, isDecision = false) {
+function nodeSnippet(modelId: string, modality: string, isStt = false) {
   const token = '$NATIVE1API_API_KEY'
-  if (isDecision) {
+  if (modality === 'image') {
+    return `import OpenAI from "openai";
+
+const client = new OpenAI({ apiKey: "${token}", baseURL: "${apiBase()}" });
+const res = await client.images.generate({
+  model: "${modelId}",
+  prompt: "Minimalist glowing server architecture, isometric 3D",
+  size: "1024x1024",
+});
+console.log(res.data);`
+  }
+  if (modality === 'video') {
+    return `const res = await fetch("${apiBase()}/videos", {
+  method: "POST",
+  headers: { Authorization: "Bearer ${token}", "Content-Type": "application/json" },
+  body: JSON.stringify({
+    model: "${modelId}",
+    prompt: "Smooth drone flyover above misty mountains at dawn",
+    seconds: 8,
+  }),
+});
+console.log(await res.json());`
+  }
+  if (modality === 'voice') {
+    const endpoint = isStt ? '/tools/voice/stt' : '/tools/voice/tts'
+    const payload = isStt
+      ? `{ url: "https://example.com/audio.mp3", model: "${modelId}", smart_format: true }`
+      : `{ text: "Welcome to Native1API Voice.", model: "${modelId}", encoding: "mp3", response_format: "json" }`
+    return `const res = await fetch("${apiBase()}${endpoint}", {
+  method: "POST",
+  headers: { Authorization: "Bearer ${token}", "Content-Type": "application/json" },
+  body: JSON.stringify(${payload}),
+});
+console.log(await res.json());`
+  }
+  if (modality === 'decision') {
     return `const response = await fetch("${apiBase()}/decisions", {
   method: "POST",
   headers: {
@@ -412,9 +476,37 @@ const response = await client.chat.completions.create({
 console.log(response.choices[0].message.content);`
 }
 
-function curlText(modelId: string, isDecision = false) {
+function curlText(modelId: string, modality: string, isStt = false) {
   const token = '$NATIVE1API_API_KEY'
-  if (isDecision) {
+  if (modality === 'image') {
+    return [
+      `curl ${apiBase()}/images/generations \\`,
+      `  -H "Authorization: Bearer ${token}" \\`,
+      '  -H "Content-Type: application/json" \\',
+      `  -d '{"model":"${modelId}","prompt":"Minimalist glowing server architecture","size":"1024x1024","response_format":"b64_json"}'`,
+    ].join('\n')
+  }
+  if (modality === 'video') {
+    return [
+      `curl ${apiBase()}/videos \\`,
+      `  -H "Authorization: Bearer ${token}" \\`,
+      '  -H "Content-Type: application/json" \\',
+      `  -d '{"model":"${modelId}","prompt":"Smooth drone flyover above misty mountains at dawn","seconds":8}'`,
+    ].join('\n')
+  }
+  if (modality === 'voice') {
+    const endpoint = isStt ? 'tools/voice/stt' : 'tools/voice/tts'
+    const json = isStt
+      ? `{"url":"https://example.com/audio.mp3","model":"${modelId}","smart_format":true}`
+      : `{"text":"Welcome to Native1API Voice.","model":"${modelId}","encoding":"mp3","response_format":"json"}`
+    return [
+      `curl ${apiBase()}/${endpoint} \\`,
+      `  -H "Authorization: Bearer ${token}" \\`,
+      '  -H "Content-Type: application/json" \\',
+      `  -d '${json}'`,
+    ].join('\n')
+  }
+  if (modality === 'decision') {
     return [
       `curl ${apiBase()}/decisions \\`,
       `  -H "Authorization: Bearer ${token}" \\`,

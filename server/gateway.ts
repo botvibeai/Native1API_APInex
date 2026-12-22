@@ -11,6 +11,8 @@ import type { UpstreamProvider } from '../shared/providers.js'
 import { dispatcherForProxyIndex } from './providerProxy.js'
 import { db, id, nowIso, touchUserLastSeen } from './db.js'
 import { assertSafeUpstreamUrl, sanitizeErrorMessage } from './upstreamFallback.js'
+import { primaryEndpointForModel, resolveModelModality } from '../shared/modalities.js'
+import { registerMultimodalGatewayRoutes } from './multimodalGateway.js'
 
 import { consumeRateLimit, rateLimitKey, RL, setRateLimitHeaders } from './rateLimit.js'
 import { getAccountRpm } from './rpmPlans.js'
@@ -95,7 +97,7 @@ function isGatewayUpstream(value: string): value is 'apinex' {
   return value === 'apinex'
 }
 
-async function baseUrlsForUpstream(provider: GatewayUpstream) {
+export async function baseUrlsForUpstream(provider: GatewayUpstream) {
   if (provider === 'apinex') return [await getApinexBaseUrl()]
   return [await getApinexBaseUrl()]
 }
@@ -183,7 +185,7 @@ type UserRow = {
   requests: number
 }
 
-type ModelRow = {
+export type ModelRow = {
   id: string
   upstream_id: string | null
   provider: string
@@ -200,11 +202,11 @@ type ModelRates = {
   outputDollarsPer1M: number
 }
 
-type AuthOk = { key: ApiKeyAuth; user: UserRow }
-type AuthFailure = { error: string; status: number }
-type AuthResult = AuthOk | AuthFailure
+export type AuthOk = { key: ApiKeyAuth; user: UserRow }
+export type AuthFailure = { error: string; status: number }
+export type AuthResult = AuthOk | AuthFailure
 
-function isAuthFailure(auth: AuthResult): auth is AuthFailure {
+export function isAuthFailure(auth: AuthResult): auth is AuthFailure {
   return 'error' in auth
 }
 
@@ -247,7 +249,7 @@ function touchApiKeyLastUsed(keyId: string) {
   })
 }
 
-async function authenticateApiKey(request: FastifyRequest): Promise<AuthResult> {
+export async function authenticateApiKey(request: FastifyRequest): Promise<AuthResult> {
   const secret = extractApiSecret(request)
   if (!secret) return { error: 'Missing API key (Bearer or x-api-key)', status: 401 }
 
@@ -283,7 +285,7 @@ async function authenticateApiKey(request: FastifyRequest): Promise<AuthResult> 
   return { key, user }
 }
 
-async function resolveModel(publicId: string) {
+export async function resolveModel(publicId: string) {
   const stmt = db.prepare(
     `SELECT id,
             COALESCE((SELECT upstream_id FROM model_upstream_routes r WHERE r.model_id = model_catalog.id AND r.position = 1), upstream_id) AS upstream_id,
@@ -328,7 +330,7 @@ export function costTokensFromUsage(
   return chargeUsdMicros(inputTokens, outputTokens, inputDollarsPer1M, outputDollarsPer1M)
 }
 
-function dollarsFromMicros(micros: number) {
+export function dollarsFromMicros(micros: number) {
   const value = Number(micros)
   return Number.isFinite(value) && value > 0 ? value / 1_000_000 : 0
 }
@@ -412,7 +414,7 @@ export function publicUsage(
   return next
 }
 
-async function recordUsage(input: {
+export async function recordUsage(input: {
   userId: string
   apiKeyId: string
   modelId: string
@@ -622,7 +624,7 @@ function resolveBillableUsage(input: {
   }
 }
 
-function stripUpstreamVendorFields(payload: Record<string, unknown>) {
+export function stripUpstreamVendorFields(payload: Record<string, unknown>) {
   delete payload.provider
   delete payload.system_fingerprint
   delete payload.service_tier
@@ -632,7 +634,7 @@ function isRetryableStatus(status: number) {
   return RETRY_STATUSES.has(status)
 }
 
-function extractErrorMessage(errorBody: Record<string, unknown>, status: number) {
+export function extractErrorMessage(errorBody: Record<string, unknown>, status: number) {
   const nested = errorBody.error
   let message = `HTTP ${status}`
   if (typeof nested === 'string') message = nested
@@ -658,7 +660,7 @@ export function rotateProviderTargets(
   return [...targets.slice(start), ...targets.slice(0, start)]
 }
 
-async function selectProviderTargets(provider: GatewayUpstream) {
+export async function selectProviderTargets(provider: GatewayUpstream) {
   return rotateProviderTargets(provider, await pickProviderSecretTargets(provider as UpstreamProvider))
 }
 
@@ -1608,7 +1610,7 @@ export function buildUpstreamPayload(
   return payload
 }
 
-function sendOpenAiError(reply: FastifyReply, status: number, message: string, type = 'invalid_request_error') {
+export function sendOpenAiError(reply: FastifyReply, status: number, message: string, type = 'invalid_request_error') {
   return reply.code(status).send({
     error: {
       message,
@@ -1740,7 +1742,7 @@ function toAnthropicMessageResponse(
   }
 }
 
-function isUpstreamTransient(status: number, message: string) {
+export function isUpstreamTransient(status: number, message: string) {
   if (isRetryableStatus(status) || status === 503) return true
   const lower = message.toLowerCase()
   return (
@@ -1752,7 +1754,7 @@ function isUpstreamTransient(status: number, message: string) {
   )
 }
 
-async function enforceGatewayRateLimit(
+export async function enforceGatewayRateLimit(
   request: FastifyRequest,
   reply: FastifyReply,
   auth: AuthOk,
@@ -1864,6 +1866,16 @@ async function proxyModelRequest(input: {
   ) {
     const msg = `Model '${publicModelId}' is a Jev Group Decision model and cannot be called on /v1/${path}. Please use POST /v1/decisions instead (docs: /docs/models/decisions).`
     return sendError(400, msg, 'invalid_request_error')
+  }
+  const modality = resolveModelModality(model.provider, model.id)
+  if (modality === 'image' || modality === 'video' || modality === 'voice') {
+    const targetEndpoint = primaryEndpointForModel(model.provider, model.id)
+    const docsPath = modality === 'voice' ? '/docs/tools/voice' : `/docs/models/${modality}s`
+    return sendError(
+      400,
+      `Model '${publicModelId}' is a ${modality} model and cannot be called on /v1/${path}. Please use POST ${targetEndpoint} instead (docs: ${docsPath}).`,
+      'invalid_request_error',
+    )
   }
   const outputLimitError = validateModelOutputLimits(body, [publicModelId, upstreamModelId])
   if (outputLimitError) return sendError(400, outputLimitError, 'invalid_request_error')
@@ -2588,6 +2600,8 @@ export async function registerGatewayRoutes(app: FastifyInstance) {
   app.post('/v1/decisions/playground', GATEWAY_ROUTE_OPTIONS, async (request, reply) =>
     proxyDecisionRequest({ request, reply, playground: true }),
   )
+
+  await registerMultimodalGatewayRoutes(app)
 }
 
 export function isDecisionModelId(modelId: string | null | undefined): boolean {

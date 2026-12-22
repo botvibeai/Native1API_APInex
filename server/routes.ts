@@ -41,6 +41,7 @@ import {
 } from './providerKeys.js'
 import { isValidModelId, isValidModelName } from '../shared/modelValidation.js'
 import { isUpstreamProvider } from '../shared/providers.js'
+import { primaryEndpointForModel, resolveModelModality } from '../shared/modalities.js'
 import { ALLOWED_EMAIL_DOMAINS_HINT, isAllowedEmailDomain } from '../shared/allowedEmailDomains.js'
 import { isAdminConsoleHost, requestHostname } from '../shared/adminHosts.js'
 import {
@@ -97,7 +98,21 @@ import {
   TOKENS_PER_USD,
   usdFromTokens,
 } from '../shared/billing.js'
+import { buildExplorerTxUrl } from '../shared/cryptoWallets.js'
 import { normalizeProviderName } from '../shared/providers.js'
+import {
+  adminReviewCryptoPayment,
+  createCryptoRpmInvoice,
+  createCryptoSubscriptionInvoice,
+  createCryptoTopupInvoice,
+  getCryptoInvoiceState,
+  getCryptoWallets,
+  getEnabledCryptoWalletsPublic,
+  listAdminCryptoPayments,
+  saveCryptoWallets,
+  submitCryptoInvoiceTx,
+  type CryptoFlow,
+} from './cryptoCashier.js'
 
 function catalogPrices(row: { provider: string; id: string; input_price_micros: number; output_price_micros?: number }) {
   const free = row.provider === 'Free' || row.provider.trim().toLowerCase() === 'free' || row.id.startsWith('free/')
@@ -484,17 +499,22 @@ export async function registerRoutes(app: FastifyInstance) {
       tags_json: string
     }>
     const { health, healthCheckedAt } = await catalogHealthById()
-    const models = rows.map((row) => ({
-      id: row.id,
-      provider: normalizeProviderName(row.provider),
-      name: row.name,
-      contextWindow: row.context_window,
-      weight: null,
-      levelWeight: row.provider === 'Free' || row.id.startsWith('free/'),
-      ...catalogPrices(row),
-      tags: parseJson<string[]>(row.tags_json),
-      health: health[row.id] ?? 'no_data',
-    }))
+    const models = rows.map((row) => {
+      const normalizedProvider = normalizeProviderName(row.provider)
+      return {
+        id: row.id,
+        provider: normalizedProvider,
+        name: row.name,
+        contextWindow: row.context_window,
+        modality: resolveModelModality(normalizedProvider, row.id),
+        endpoint: primaryEndpointForModel(normalizedProvider, row.id),
+        weight: null,
+        levelWeight: row.provider === 'Free' || row.id.startsWith('free/'),
+        ...catalogPrices(row),
+        tags: parseJson<string[]>(row.tags_json),
+        health: health[row.id] ?? 'no_data',
+      }
+    })
     const paidPrices = models.map((model) => model.dollarsPer1M).filter((price) => price > 0)
     return {
       models,
@@ -1281,18 +1301,23 @@ export async function registerRoutes(app: FastifyInstance) {
       catalogHealthById(),
       liveDiscountMap(user.id),
     ])
-    const models = rows.map((row) => ({
-      id: row.id,
-      provider: normalizeProviderName(row.provider),
-      name: row.name,
-      contextWindow: row.context_window,
-      weight: null,
-      levelWeight: row.provider === 'Free' || row.id.startsWith('free/'),
-      ...catalogPrices(row),
-      eventDiscountPct: discounts.get(row.id) ?? null,
-      tags: parseJson<string[]>(row.tags_json),
-      health: health[row.id] ?? 'no_data',
-    }))
+    const models = rows.map((row) => {
+      const normalizedProvider = normalizeProviderName(row.provider)
+      return {
+        id: row.id,
+        provider: normalizedProvider,
+        name: row.name,
+        contextWindow: row.context_window,
+        modality: resolveModelModality(normalizedProvider, row.id),
+        endpoint: primaryEndpointForModel(normalizedProvider, row.id),
+        weight: null,
+        levelWeight: row.provider === 'Free' || row.id.startsWith('free/'),
+        ...catalogPrices(row),
+        eventDiscountPct: discounts.get(row.id) ?? null,
+        tags: parseJson<string[]>(row.tags_json),
+        health: health[row.id] ?? 'no_data',
+      }
+    })
     return { models, healthCheckedAt }
   })
 
@@ -1536,7 +1561,7 @@ export async function registerRoutes(app: FastifyInstance) {
   const handleUserTokens = async (request: any, reply: any) => {
     const user = await requireCustomer(request, reply)
     if (!user) return
-    const [settings, promoBoost, promoBonusPct, offer, fairness, access, subscription, history] =
+    const [settings, promoBoost, promoBonusPct, offer, fairness, access, subscription, history, cryptoAssets] =
       await Promise.all([
         getSubscriptionSettings(),
         getActivePromoBonus(user.id),
@@ -1546,6 +1571,7 @@ export async function registerRoutes(app: FastifyInstance) {
         getFreeTierAccess(user.id),
         getActiveSubscription(user.id),
         getSubscriptionHistory(user.id),
+        getEnabledCryptoWalletsPublic().catch(() => []),
       ])
     const methods = subscriptionPayMethods()
     const plans = await Promise.all(
@@ -1598,6 +1624,8 @@ export async function registerRoutes(app: FastifyInstance) {
       offer,
       payMethods: methods,
       solanaEnabled: false,
+      cryptoEnabled: cryptoAssets.length > 0,
+      cryptoAssets,
     }
   }
   app.get('/api/user/subscriptions', handleUserTokens)
@@ -1632,6 +1660,37 @@ export async function registerRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not start PayPal checkout' })
     }
   })
+
+  app.post<{ Body: { plan?: string; asset?: string } }>(
+    '/api/user/rpm/crypto/purchase',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      if (
+        !enforceRateLimit(
+          reply,
+          rateLimitKey(['topup-user', user.id]),
+          RL.topupUserBurst.limit,
+          RL.topupUserBurst.windowMs,
+          'Too many checkout attempts. Please finish a pending order or wait a few minutes.',
+        )
+      ) {
+        return
+      }
+      try {
+        const invoice = await createCryptoRpmInvoice({
+          userId: user.id,
+          planKey: String(request.body?.plan ?? '').trim(),
+          asset: String(request.body?.asset ?? '').trim(),
+        })
+        return { ok: true, invoice }
+      } catch (reason) {
+        return reply
+          .code(400)
+          .send({ error: reason instanceof Error ? reason.message : 'Could not create crypto invoice' })
+      }
+    },
+  )
 
   app.post<{ Body: { paymentId?: string; paypalOrderId?: string } }>(
     '/api/user/rpm/capture',
@@ -1745,6 +1804,41 @@ export async function registerRoutes(app: FastifyInstance) {
   }
   app.post('/api/user/subscriptions/purchase', handleTokenPurchase)
 
+  app.post<{ Body: { plan?: string; asset?: string } }>(
+    '/api/user/subscriptions/crypto/purchase',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      const planKey = String(request.body?.plan ?? '').trim()
+      if (!isSubscriptionPlanKey(planKey) || planKey === 'custom') {
+        return reply.code(400).send({ error: 'Choose a valid subscription plan' })
+      }
+      if (
+        !enforceRateLimit(
+          reply,
+          rateLimitKey(['topup-user', user.id]),
+          RL.topupUserBurst.limit,
+          RL.topupUserBurst.windowMs,
+          'Too many checkout attempts. Please finish a pending order or wait a few minutes.',
+        )
+      ) {
+        return
+      }
+      try {
+        const invoice = await createCryptoSubscriptionInvoice({
+          userId: user.id,
+          planKey,
+          asset: String(request.body?.asset ?? '').trim(),
+        })
+        return { ok: true, invoice }
+      } catch (reason) {
+        return reply
+          .code(400)
+          .send({ error: reason instanceof Error ? reason.message : 'Could not create crypto invoice' })
+      }
+    },
+  )
+
   app.post<{ Body: { paymentId?: string; paypalOrderId?: string } }>(
     '/api/user/subscriptions/capture',
     async (request, reply) => {
@@ -1852,22 +1946,24 @@ export async function registerRoutes(app: FastifyInstance) {
   app.get('/api/user/billing/config', async (request, reply) => {
     const user = await requireCustomer(request, reply)
     if (!user) return
-    const [minTopupCents, promoBoost, promoBonusPct] = await Promise.all([
+    const [minTopupCents, promoBoost, promoBonusPct, cryptoAssets] = await Promise.all([
       getMinTopupCents(),
       getActivePromoBonus(user.id),
       getPromoBonusPct(user.id, 'topup'),
+      getEnabledCryptoWalletsPublic().catch(() => []),
     ])
     const presets = [5, 10, 20, 50]
       .map((dollars) => dollars * 100)
       .filter((cents) => cents >= minTopupCents)
     const paypalReady = isPayPalConfigured()
+    const cryptoReady = cryptoAssets.length > 0
     return {
       minTopupCents,
       presets,
-      configured: paypalReady,
+      configured: paypalReady || cryptoReady,
       currency: 'USD',
-      method: 'paypal',
-      provider: paypalReady ? 'paypal' : null,
+      method: cryptoReady ? 'crypto' : 'paypal',
+      provider: paypalReady ? 'paypal' : cryptoReady ? 'crypto' : null,
       tokensPerUsd: TOKENS_PER_USD,
       paypal: {
         enabled: paypalReady,
@@ -1891,7 +1987,8 @@ export async function registerRoutes(app: FastifyInstance) {
         assets: [],
       },
       crypto: {
-        enabled: false,
+        enabled: cryptoReady,
+        assets: cryptoAssets,
       },
     }
   })
@@ -1900,23 +1997,42 @@ export async function registerRoutes(app: FastifyInstance) {
     const user = await requireCustomer(request, reply)
     if (!user) return
 
-    // Unpaid invoices older than 1 hour become expired and lose Open invoice.
-    await db.prepare(
-      `UPDATE crypto_payments
-       SET status = 'expired', raw_status = COALESCE(raw_status, status), updated_at = ?
-       WHERE user_id = ?
-         AND credited_at IS NULL
-         AND lower(status) IN ('waiting', 'created', 'pending', 'confirming', 'sending', 'partially_paid')
-         AND datetime(created_at) <= datetime('now', '-1 hour')`,
-    ).run(nowIso(), user.id)
+    const now = nowIso()
+    const paypalCutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const cryptoCutoff = new Date(Date.now() - 20 * 60 * 1000).toISOString()
+
+    // Unpaid PayPal/legacy invoices older than 1 hour expire; crypto invoices follow their 20-minute TTL (unless TX submitted / confirming).
+    await db
+      .prepare(
+        `UPDATE crypto_payments
+         SET status = 'expired', raw_status = COALESCE(raw_status, status), updated_at = ?
+         WHERE user_id = ?
+           AND credited_at IS NULL
+           AND COALESCE(provider, '') <> 'crypto'
+           AND lower(status) IN ('waiting', 'created', 'pending', 'confirming', 'sending', 'partially_paid')
+           AND created_at <= ?`,
+      )
+      .run(now, user.id, paypalCutoff)
+
+    await db
+      .prepare(
+        `UPDATE crypto_payments
+         SET status = 'expired', raw_status = COALESCE(raw_status, status), updated_at = ?
+         WHERE user_id = ?
+           AND credited_at IS NULL
+           AND provider = 'crypto'
+           AND lower(status) IN ('waiting', 'partially_paid')
+           AND ((expires_at IS NOT NULL AND expires_at <= ?) OR (expires_at IS NULL AND created_at <= ?))`,
+      )
+      .run(now, user.id, now, cryptoCutoff)
 
     const rows = (await db
       .prepare(
         `SELECT id, provider, amount_cents, currency, status, invoice_id, invoice_url, payment_id, pay_currency,
-                pay_amount, order_id, raw_status, credited_usd_cents, created_at, credited_at
+                pay_amount, pay_address, pay_network, sender_note, expires_at, order_id, raw_status, credited_usd_cents, created_at, credited_at
          FROM crypto_payments
          WHERE user_id = ?
-         ORDER BY datetime(created_at) DESC
+         ORDER BY created_at DESC
          LIMIT 30`,
       )
       .all(user.id)) as Array<{
@@ -1930,6 +2046,10 @@ export async function registerRoutes(app: FastifyInstance) {
       payment_id: string | null
       pay_currency: string | null
       pay_amount: string | null
+      pay_address: string | null
+      pay_network: string | null
+      sender_note: string | null
+      expires_at: string | null
       order_id: string
       raw_status: string | null
       credited_usd_cents: number | null
@@ -1942,8 +2062,9 @@ export async function registerRoutes(app: FastifyInstance) {
         const tokensCredited = tokensFromUsdCents(creditedCents)
         const effectiveStatus = row.credited_at ? 'finished' : row.status
         const uiStatus = normalizePaymentUiStatus(effectiveStatus)
+        const isCrypto = row.provider === 'crypto'
         const open =
-          Boolean(row.invoice_url) &&
+          (isCrypto || Boolean(row.invoice_url)) &&
           !row.credited_at &&
           isOpenPaymentStatus(row.status) &&
           uiStatus !== 'expired' &&
@@ -1962,9 +2083,15 @@ export async function registerRoutes(app: FastifyInstance) {
           invoiceId: row.invoice_id,
           invoiceUrl: row.invoice_url,
           paymentId: row.payment_id,
+          txHash: isCrypto ? row.payment_id : null,
+          explorerUrl: isCrypto ? buildExplorerTxUrl(row.pay_currency, row.payment_id) : null,
           orderId: row.order_id,
           payCurrency: row.pay_currency,
           payAmount: row.pay_amount,
+          payAddress: row.pay_address,
+          payNetwork: row.pay_network,
+          senderNote: row.sender_note,
+          expiresAt: row.expires_at,
           tokensCredited,
           createdAt: row.created_at,
           creditedAt: row.credited_at,
@@ -1998,6 +2125,122 @@ export async function registerRoutes(app: FastifyInstance) {
       return reply.code(400).send({ error: reason instanceof Error ? reason.message : 'Could not create PayPal order' })
     }
   })
+
+  app.post<{ Body: { amountDollars?: number; asset?: string } }>(
+    '/api/user/billing/crypto/topup',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      if (
+        !enforceRateLimit(
+          reply,
+          rateLimitKey(['topup-user', user.id]),
+          RL.topupUserBurst.limit,
+          RL.topupUserBurst.windowMs,
+          'Too many checkout attempts. Please finish a pending invoice or wait a few minutes.',
+        )
+      ) {
+        return
+      }
+      try {
+        const invoice = await createCryptoTopupInvoice({
+          userId: user.id,
+          amountDollars: request.body?.amountDollars,
+          asset: String(request.body?.asset ?? '').trim(),
+        })
+        return { ok: true, invoice }
+      } catch (reason) {
+        return reply
+          .code(400)
+          .send({ error: reason instanceof Error ? reason.message : 'Could not create crypto invoice' })
+      }
+    },
+  )
+
+  const parseCryptoFlow = (raw: string | undefined): CryptoFlow | null => {
+    if (raw === 'topup' || raw === 'subscription' || raw === 'rpm') return raw
+    return null
+  }
+
+  app.get<{ Params: { flow?: string; paymentId?: string } }>(
+    '/api/user/crypto/invoice/:flow/:paymentId',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      const flow = parseCryptoFlow(request.params.flow)
+      const paymentId = String(request.params.paymentId ?? '').trim()
+      if (!flow || !paymentId) return reply.code(400).send({ error: 'Invalid invoice request' })
+
+      const invoice = await getCryptoInvoiceState({ flow, paymentId, userId: user.id })
+      if (!invoice) return reply.code(404).send({ error: 'Crypto invoice not found' })
+
+      if (invoice.credited) {
+        if (flow === 'subscription') {
+          const [access, subscription] = await Promise.all([
+            getFreeTierAccess(user.id),
+            getActiveSubscription(user.id),
+          ])
+          return { invoice, access, subscription }
+        }
+        if (flow === 'rpm') {
+          return { invoice, rpm: await userRpmState(user.id) }
+        }
+      }
+      return { invoice }
+    },
+  )
+
+  app.post<{ Body: { flow?: string; paymentId?: string; txHash?: string; senderNote?: string } }>(
+    '/api/user/crypto/submit-tx',
+    async (request, reply) => {
+      const user = await requireCustomer(request, reply)
+      if (!user) return
+      if (
+        !enforceRateLimit(
+          reply,
+          rateLimitKey(['crypto-tx-submit', user.id]),
+          20,
+          5 * 60_000,
+          'Too many transaction submissions. Please wait a minute and try again.',
+        )
+      ) {
+        return
+      }
+      const flow = parseCryptoFlow(request.body?.flow)
+      const paymentId = String(request.body?.paymentId ?? '').trim()
+      const txHash = String(request.body?.txHash ?? '').trim()
+      const senderNote = typeof request.body?.senderNote === 'string' ? request.body.senderNote : undefined
+      if (!flow || !paymentId || !txHash) {
+        return reply.code(400).send({ error: 'flow, paymentId, and transaction hash are required' })
+      }
+      try {
+        const result = await submitCryptoInvoiceTx({
+          flow,
+          paymentId,
+          userId: user.id,
+          txHash,
+          senderNote,
+        })
+        if (result.credited) {
+          if (flow === 'subscription') {
+            const [access, subscription] = await Promise.all([
+              getFreeTierAccess(user.id),
+              getActiveSubscription(user.id),
+            ])
+            return { ok: true, ...result, access, subscription }
+          }
+          if (flow === 'rpm') {
+            return { ok: true, ...result, rpm: await userRpmState(user.id) }
+          }
+        }
+        return { ok: true, ...result }
+      } catch (reason) {
+        const message = reason instanceof Error ? reason.message : 'Could not verify transaction'
+        const statusCode = /already been used/i.test(message) ? 409 : 400
+        return reply.code(statusCode).send({ error: message })
+      }
+    },
+  )
 
   app.post<{ Body: { paymentId?: string; paypalOrderId?: string } }>(
     '/api/user/billing/capture',
@@ -3068,6 +3311,69 @@ export async function registerRoutes(app: FastifyInstance) {
 
 
 
+  app.get('/api/admin/crypto/payments', async (request, reply) => {
+    if (!(await requireAuth(request, reply))) return
+    try {
+      return { payments: await listAdminCryptoPayments(50) }
+    } catch (reason) {
+      return reply
+        .code(500)
+        .send({ error: reason instanceof Error ? reason.message : 'Could not load crypto payments' })
+    }
+  })
+
+  app.post<{
+    Params: { flow?: string; paymentId?: string }
+    Body: { action?: 'verify' | 'approve' | 'reject'; reason?: string }
+  }>('/api/admin/crypto/payments/:flow/:paymentId/review', async (request, reply) => {
+    const actor = await requireAuth(request, reply)
+    if (!actor) return
+    const flowRaw = request.params.flow
+    const flow: CryptoFlow | null =
+      flowRaw === 'topup' || flowRaw === 'subscription' || flowRaw === 'rpm' ? flowRaw : null
+    const paymentId = String(request.params.paymentId ?? '').trim()
+    const action = request.body?.action
+    if (!flow || !paymentId || (action !== 'verify' && action !== 'approve' && action !== 'reject')) {
+      return reply.code(400).send({ error: 'Invalid review request' })
+    }
+    try {
+      return await adminReviewCryptoPayment({
+        flow,
+        paymentId,
+        action,
+        actorEmail: actor.email,
+        reason: request.body?.reason,
+      })
+    } catch (reason) {
+      return reply
+        .code(400)
+        .send({ error: reason instanceof Error ? reason.message : 'Could not review crypto payment' })
+    }
+  })
+
+  app.get('/api/admin/settings/crypto-wallets', async (request, reply) => {
+    if (!(await requireAuth(request, reply))) return
+    return { wallets: await getCryptoWallets() }
+  })
+
+  app.patch<{
+    Body: { wallets?: Array<{ key: string; enabled?: boolean; address?: string }> }
+  }>('/api/admin/settings/crypto-wallets', async (request, reply) => {
+    const actor = await requireAuth(request, reply)
+    if (!actor) return
+    if (!Array.isArray(request.body?.wallets)) {
+      return reply.code(400).send({ error: 'wallets array required' })
+    }
+    try {
+      const wallets = await saveCryptoWallets(request.body.wallets, actor.email)
+      return { ok: true, wallets }
+    } catch (reason) {
+      return reply
+        .code(400)
+        .send({ error: reason instanceof Error ? reason.message : 'Invalid crypto wallet configuration' })
+    }
+  })
+
   app.patch<{
     Body: { telegram?: string; x?: string; telegramSupport?: string }
   }>('/api/admin/settings/links', async (request, reply) => {
@@ -3138,12 +3444,13 @@ export async function registerRoutes(app: FastifyInstance) {
 
   app.get('/api/admin/settings', async (request, reply) => {
     if (!(await requireAuth(request, reply))) return
-    const [referral, minTopupCents, fairness, links, subscriptionSettings] = await Promise.all([
+    const [referral, minTopupCents, fairness, links, subscriptionSettings, cryptoWallets] = await Promise.all([
       getReferralSettings(),
       getMinTopupCents(),
       getGatewayFairnessSettings(),
       getSiteLinks(),
       getSubscriptionSettings(),
+      getCryptoWallets(),
     ])
     return {
       billing: {
@@ -3164,6 +3471,7 @@ export async function registerRoutes(app: FastifyInstance) {
       },
       fairness,
       links,
+      cryptoWallets,
       subscriptions: {
         ...subscriptionSettings,
         payMethods: subscriptionPayMethods(),

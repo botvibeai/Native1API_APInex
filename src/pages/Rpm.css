@@ -148,7 +148,9 @@
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 480px;
+  max-width: 500px;
+  max-height: 92dvh;
+  overflow-y: auto;
   border-radius: 20px;
   border: 1px solid rgba(148, 163, 184, 0.18);
   background:
@@ -161,6 +163,10 @@
   gap: 16px;
   color: #f8fafc;
   animation: rpmModalEnter 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rpm-modal-panel.is-cashier {
+  max-width: 720px;
 }
 
 @keyframes rpmModalEnter {

@@ -4,6 +4,7 @@ import { tryGrantReferralReward } from './referrals.js'
 import { getSiteLinks } from './siteLinks.js'
 import { claimPaymentSignatureOrThrow } from './paymentSignatures.js'
 import { isPayPalConfigured } from './paypal.js'
+import { getEnabledCryptoWalletsPublic } from './cryptoCashier.js'
 import {
   DEFAULT_RPM_CATALOG,
   MAX_RPM,
@@ -225,16 +226,20 @@ export async function getAccountRpm(userId: string): Promise<AccountRpm> {
 }
 
 export async function userRpmState(userId: string) {
-  const account = await getAccountRpm(userId)
-  const grant = (await tableExists('rpm_grants'))
-    ? ((await db.prepare(`SELECT rpm, note, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
-        | { rpm: number; note: string | null; expires_at: string | null }
-        | undefined)
-    : undefined
+  const [account, grant, cryptoAssets] = await Promise.all([
+    getAccountRpm(userId),
+    (await tableExists('rpm_grants'))
+      ? ((await db.prepare(`SELECT rpm, note, expires_at FROM rpm_grants WHERE user_id = ?`).get(userId)) as
+          | { rpm: number; note: string | null; expires_at: string | null }
+          | undefined)
+      : Promise.resolve(undefined),
+    getEnabledCryptoWalletsPublic().catch(() => []),
+  ])
   return {
     ...account,
     supportUrl: (await getSiteLinks()).telegramSupport,
-    cryptoEnabled: false,
+    cryptoEnabled: cryptoAssets.length > 0,
+    cryptoAssets,
     paypalEnabled: isPayPalConfigured(),
     grantRpm: grant?.rpm ?? null,
     grantExpiresAt: grant?.expires_at ?? null,

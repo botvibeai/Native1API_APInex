@@ -333,6 +333,14 @@ function initSqliteSchema(s: Database.Database) {
       actually_paid TEXT,
       credited_usd_cents INTEGER,
       credited_at TEXT,
+      pay_address TEXT,
+      pay_network TEXT,
+      expected_raw_amount TEXT,
+      token_contract TEXT,
+      price_usd REAL,
+      payer_wallet TEXT,
+      sender_note TEXT,
+      expires_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -360,6 +368,9 @@ function initSqliteSchema(s: Database.Database) {
       plan_token_limit INTEGER,
       invoice_id TEXT,
       invoice_url TEXT,
+      pay_network TEXT,
+      sender_note TEXT,
+      expires_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -391,6 +402,10 @@ function initSqliteSchema(s: Database.Database) {
       provider TEXT DEFAULT 'paypal',
       invoice_id TEXT,
       invoice_url TEXT,
+      asset TEXT,
+      pay_network TEXT,
+      sender_note TEXT,
+      expires_at TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -602,6 +617,14 @@ function ensureSqliteMissingColumns(s: Database.Database) {
   }
   addIfMissing('crypto_payments', 'actually_paid', 'TEXT')
   addIfMissing('crypto_payments', 'credited_usd_cents', 'INTEGER')
+  addIfMissing('crypto_payments', 'pay_address', 'TEXT')
+  addIfMissing('crypto_payments', 'pay_network', 'TEXT')
+  addIfMissing('crypto_payments', 'expected_raw_amount', 'TEXT')
+  addIfMissing('crypto_payments', 'token_contract', 'TEXT')
+  addIfMissing('crypto_payments', 'price_usd', 'REAL')
+  addIfMissing('crypto_payments', 'payer_wallet', 'TEXT')
+  addIfMissing('crypto_payments', 'sender_note', 'TEXT')
+  addIfMissing('crypto_payments', 'expires_at', 'TEXT')
   addIfMissing('users', 'password_hash', 'TEXT')
   addIfMissing('users', 'email_verified_at', 'TEXT')
   addIfMissing('users', 'google_sub', 'TEXT')
@@ -629,8 +652,15 @@ function ensureSqliteMissingColumns(s: Database.Database) {
   addIfMissing('users', 'referred_by', 'TEXT')
   addIfMissing('subscription_payments', 'invoice_id', 'TEXT')
   addIfMissing('subscription_payments', 'provider', "TEXT DEFAULT 'paypal'")
+  addIfMissing('subscription_payments', 'pay_network', 'TEXT')
+  addIfMissing('subscription_payments', 'sender_note', 'TEXT')
+  addIfMissing('subscription_payments', 'expires_at', 'TEXT')
   addIfMissing('rpm_payments', 'invoice_id', 'TEXT')
   addIfMissing('rpm_payments', 'provider', "TEXT DEFAULT 'paypal'")
+  addIfMissing('rpm_payments', 'asset', 'TEXT')
+  addIfMissing('rpm_payments', 'pay_network', 'TEXT')
+  addIfMissing('rpm_payments', 'sender_note', 'TEXT')
+  addIfMissing('rpm_payments', 'expires_at', 'TEXT')
   addIfMissing('rpm_grants', 'expires_at', 'TEXT')
   addIfMissing('token_reservations', 'reserved_restricted_tokens', 'INTEGER NOT NULL DEFAULT 0')
   addIfMissing('token_reservations', 'restricted_credits_allowed', 'INTEGER NOT NULL DEFAULT 1')

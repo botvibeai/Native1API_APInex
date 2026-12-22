@@ -1,9 +1,12 @@
 import { useCustomer } from '../auth/CustomerContext'
+import { CryptoAssetSelector, CryptoCashier } from '../components/CryptoCashier'
 import { useToast } from '../components/Toast'
 import {
   userApi,
   type BillingConfig,
   type BillingPayment,
+  type CryptoCashierInvoice,
+  type CryptoWalletOption,
 } from '../auth/userApi'
 import { formatUsdBalance, formatUsdExact } from '../../shared/billing'
 import { isTopLevelWindow, sanitizePayPalCheckoutUrl } from '../lib/safePayPalUrl'
@@ -31,6 +34,10 @@ export function Billing() {
   const [config, setConfig] = useState<BillingConfig | null>(null)
   const [payments, setPayments] = useState<BillingPayment[]>([])
   const [amount, setAmount] = useState('')
+  const [payMethod, setPayMethod] = useState<'crypto' | 'paypal'>('crypto')
+  const [selectedAsset, setSelectedAsset] = useState<CryptoWalletOption['key']>('usdt_tron')
+  const [activeCryptoInvoice, setActiveCryptoInvoice] = useState<CryptoCashierInvoice | null>(null)
+  const [openingInvoiceId, setOpeningInvoiceId] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string | null>(null)
   const [watchPaymentId, setWatchPaymentId] = useState<string | null>(null)
@@ -46,8 +53,14 @@ export function Billing() {
   const isAmountBelowMin = amount.trim() !== '' && Number.isFinite(numAmount) && numAmount < minTopupDollars
   const promoBonusPct = config?.promoBoost?.bonusPct ?? 0
   const promoExpiresAt = config?.promoBoost?.expiresAt ?? null
-  const paypalEnabled = Boolean(config?.configured)
+  const cryptoAssets = useMemo(() => config?.crypto?.assets ?? [], [config])
+  const cryptoEnabled = Boolean(config?.crypto?.enabled && cryptoAssets.length > 0)
+  const paypalEnabled = Boolean(config?.paypal?.enabled)
   const isSandbox = config?.paypal?.env === 'sandbox'
+  const activeAssetOption = useMemo(
+    () => cryptoAssets.find((a) => a.key === selectedAsset) ?? cryptoAssets[0] ?? null,
+    [cryptoAssets, selectedAsset],
+  )
 
   useEffect(() => {
     if (!promoExpiresAt) return
@@ -73,6 +86,13 @@ export function Billing() {
         setConfig(billingConfig)
         const first = billingConfig.presets[0]
         if (first) setAmount(String(first / 100))
+        const firstCrypto = billingConfig.crypto?.assets?.[0]
+        if (firstCrypto) {
+          setSelectedAsset(firstCrypto.key)
+          setPayMethod('crypto')
+        } else if (billingConfig.paypal?.enabled) {
+          setPayMethod('paypal')
+        }
       })
       .catch((reason) => {
         if (!cancelled) {
@@ -180,7 +200,31 @@ export function Billing() {
   }, [refresh, refreshPayments, toast, watchPaymentId])
 
   const handlePay = async () => {
-    if (!isAmountValid || submitting || !paypalEnabled) return
+    if (!isAmountValid || submitting) return
+
+    if (payMethod === 'crypto') {
+      if (!cryptoEnabled || !activeAssetOption) {
+        toast('Crypto payments are currently unavailable', 'error')
+        return
+      }
+      setSubmitting(true)
+      setPendingCheckoutUrl(null)
+      try {
+        const res = await userApi.createCryptoTopup(numAmount, activeAssetOption.key)
+        setActiveCryptoInvoice(res.invoice)
+        setBanner(null)
+        void refreshPayments().catch(() => undefined)
+      } catch (reason) {
+        const msg = reason instanceof Error ? reason.message : 'Could not create crypto invoice'
+        toast(msg, 'error')
+        setBanner(msg)
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+
+    if (!paypalEnabled) return
     setSubmitting(true)
     setPendingCheckoutUrl(null)
     try {
@@ -202,6 +246,18 @@ export function Billing() {
       setBanner(msg)
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleOpenCryptoInvoice = async (paymentId: string) => {
+    setOpeningInvoiceId(paymentId)
+    try {
+      const res = await userApi.cryptoInvoiceStatus('topup', paymentId)
+      setActiveCryptoInvoice(res.invoice)
+    } catch (reason) {
+      toast(reason instanceof Error ? reason.message : 'Could not load invoice', 'error')
+    } finally {
+      setOpeningInvoiceId(null)
     }
   }
 
@@ -234,152 +290,225 @@ export function Billing() {
         </div>
       ) : null}
 
-      <div className="billing-layout">
-        <section className="card billing-main-card">
-          <div className="topup-wallet-bar">
-            <div className="topup-wallet-meta">
-              <span className="topup-wallet-tag">
-                <span className="live-pulse-dot" /> Current Balance
-              </span>
-              <div className="topup-wallet-amount">
-                <strong>{formatUsdBalance(user.balanceTokens)}</strong>
-              </div>
-            </div>
-          </div>
-
-          <div className="topup-card-section">
-            <div className="section-block-header">
-              <h2>Amount (USD)</h2>
-            </div>
-
-            <div className="amount-input-group">
-              <span className="amount-currency-symbol">$</span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={minTopupDollars}
-                max={100000}
-                step="any"
-                placeholder={String(minTopupDollars)}
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                className={`amount-custom-input ${isAmountBelowMin ? 'is-invalid' : ''}`}
-                aria-label="Top-up amount in USD"
-              />
-              <span className="amount-currency-tag">USD</span>
-            </div>
-
-            {isAmountBelowMin ? (
-              <p className="amount-warn-hint" role="alert">
-                Minimum top-up is ${minTopupDollars.toFixed(2)}
-              </p>
-            ) : null}
-
-            <div className="amount-grid">
-              {presets.map((cents) => {
-                const dollars = cents / 100
-                const label = Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`
-                return (
-                  <button
-                    key={cents}
-                    type="button"
-                    className={`amount-chip ${Number(amount) === dollars ? 'is-active' : ''}`}
-                    onClick={() => setAmount(String(dollars))}
-                  >
-                    {label}
-                  </button>
-                )
-              })}
-            </div>
-
-            {promoBonusPct > 0 && isAmountValid ? (
-              <div className="promo-topup-bonus" role="status">
-                <div className="promo-bonus-copy">
-                  <span>
-                    <strong>Promo bonus active</strong>: +{promoBonusPct}% extra balance added automatically.
-                    <em>+{formatUsdExact(bonusUsd)} bonus = {formatUsdExact(totalUsdToCredit)} total</em>
-                  </span>
-                </div>
-                {promoExpiresAt ? (
-                  <small className="promo-bonus-timer">
-                    Ends in {formatCountdown(promoExpiresAt, now)}
-                  </small>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="topup-card-section">
-            <h2>Payment Method</h2>
-            <div className="method-grid" style={{ gridTemplateColumns: '1fr' }}>
-              <button
-                type="button"
-                className={`method-card ${paypalEnabled ? 'is-active' : ''}`}
-                disabled={!paypalEnabled}
-              >
-                <div className="method-info">
-                  <span className="rpm-method-title">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="2" y="5" width="20" height="14" rx="2" />
-                      <line x1="2" y1="10" x2="22" y2="10" />
-                    </svg>
-                    PayPal (USD){isSandbox ? ' · Sandbox' : ''}
-                  </span>
-                  <small>
-                    {paypalEnabled
-                      ? 'Instant USD checkout via PayPal balance, debit, or credit card'
-                      : 'PayPal credentials are not configured on this server'}
-                  </small>
-                </div>
-                {paypalEnabled ? <span className="method-active-dot" /> : null}
-              </button>
-            </div>
-          </div>
-
-          <button
-            className="btn btn-primary btn-lg pay-btn"
-            type="button"
-            disabled={!isAmountValid || submitting || !paypalEnabled}
-            onClick={() => void handlePay()}
-          >
-            {submitting
-              ? 'Creating PayPal Order…'
-              : !paypalEnabled
-                ? 'PayPal Unavailable'
-                : isAmountValid
-                  ? `Pay ${formatUsdExact(numAmount)} with PayPal`
-                  : 'Pay with PayPal'}
-          </button>
-
-          {pendingCheckoutUrl ? (
-            <div className="promo-topup-bonus" role="region" aria-label="PayPal checkout link">
-              <div className="promo-bonus-copy" style={{ width: '100%' }}>
-                <span>
-                  <strong>PayPal order ready</strong>: If PayPal did not open automatically, continue using the link below.
+      <div className={`billing-layout ${activeCryptoInvoice ? 'is-cashier' : ''}`}>
+        {activeCryptoInvoice ? (
+          <CryptoCashier
+            invoice={activeCryptoInvoice}
+            onBack={() => {
+              setActiveCryptoInvoice(null)
+              void refreshPayments().catch(() => undefined)
+            }}
+            onInvoiceUpdated={(inv) => {
+              setActiveCryptoInvoice(inv)
+              void refreshPayments().catch(() => undefined)
+            }}
+            onCredited={(inv) => {
+              setBanner(`Credited +${formatUsdExact(inv.amountUsd)} USD to your balance.`)
+              void refresh()
+              void refreshPayments().catch(() => undefined)
+            }}
+          />
+        ) : (
+          <section className="card billing-main-card">
+            <div className="topup-wallet-bar">
+              <div className="topup-wallet-meta">
+                <span className="topup-wallet-tag">
+                  <span className="live-pulse-dot" /> Current Balance
                 </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
-                  <a
-                    href={pendingCheckoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-primary"
-                  >
-                    Open PayPal Checkout
-                  </a>
-                  {watchPaymentId ? (
+                <div className="topup-wallet-amount">
+                  <strong>{formatUsdBalance(user.balanceTokens)}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div className="topup-card-section">
+              <div className="section-block-header">
+                <h2>Choose wallet amount</h2>
+              </div>
+
+              <div className="amount-input-group">
+                <span className="amount-currency-symbol">$</span>
+                <input
+                  type="number"
+                  inputMode="decimal"
+                  min={minTopupDollars}
+                  max={100000}
+                  step="any"
+                  placeholder={String(minTopupDollars)}
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className={`amount-custom-input ${isAmountBelowMin ? 'is-invalid' : ''}`}
+                  aria-label="Top-up amount in USD"
+                />
+                <span className="amount-currency-tag">USD</span>
+              </div>
+
+              {isAmountBelowMin ? (
+                <p className="amount-warn-hint" role="alert">
+                  Minimum top-up is ${minTopupDollars.toFixed(2)}
+                </p>
+              ) : null}
+
+              <div className="amount-grid">
+                {presets.map((cents) => {
+                  const dollars = cents / 100
+                  const label = Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`
+                  return (
                     <button
+                      key={cents}
                       type="button"
-                      className="btn btn-secondary"
-                      onClick={() => void handleCheckStatus()}
+                      className={`amount-chip ${Number(amount) === dollars ? 'is-active' : ''}`}
+                      onClick={() => setAmount(String(dollars))}
                     >
-                      Check Payment Status
+                      {label}
                     </button>
+                  )
+                })}
+              </div>
+
+              {promoBonusPct > 0 && isAmountValid ? (
+                <div className="promo-topup-bonus" role="status">
+                  <div className="promo-bonus-copy">
+                    <span>
+                      <strong>Promo bonus active</strong>: +{promoBonusPct}% extra balance added automatically.
+                      <em>+{formatUsdExact(bonusUsd)} bonus = {formatUsdExact(totalUsdToCredit)} total</em>
+                    </span>
+                  </div>
+                  {promoExpiresAt ? (
+                    <small className="promo-bonus-timer">
+                      Ends in {formatCountdown(promoExpiresAt, now)}
+                    </small>
                   ) : null}
                 </div>
-              </div>
+              ) : null}
             </div>
-          ) : null}
-        </section>
+
+            <div className="topup-card-section">
+              <h2>Payment method</h2>
+              <div className="method-grid">
+                <button
+                  type="button"
+                  className={`method-card ${payMethod === 'crypto' ? 'is-active' : ''}`}
+                  disabled={!cryptoEnabled || submitting}
+                  onClick={() => setPayMethod('crypto')}
+                >
+                  <div className="method-info">
+                    <span className="rpm-method-title">Crypto</span>
+                    <small>
+                      {cryptoEnabled
+                        ? 'Token & network · USDT, USDC, SOL, TRX'
+                        : 'No crypto wallets enabled'}
+                    </small>
+                  </div>
+                  {payMethod === 'crypto' && cryptoEnabled ? <span className="method-active-dot" /> : null}
+                </button>
+
+                <button
+                  type="button"
+                  className={`method-card ${payMethod === 'paypal' ? 'is-active' : ''}`}
+                  disabled={!paypalEnabled || submitting}
+                  onClick={() => setPayMethod('paypal')}
+                >
+                  <div className="method-info">
+                    <span className="rpm-method-title">
+                      PayPal (USD){isSandbox ? ' · Sandbox' : ''}
+                    </span>
+                    <small>
+                      {paypalEnabled
+                        ? 'PayPal balance, debit, or card'
+                        : 'PayPal not configured'}
+                    </small>
+                  </div>
+                  {payMethod === 'paypal' && paypalEnabled ? <span className="method-active-dot" /> : null}
+                </button>
+              </div>
+
+              {payMethod === 'crypto' && cryptoEnabled ? (
+                <div style={{ marginTop: '12px' }}>
+                  <CryptoAssetSelector
+                    assets={cryptoAssets}
+                    selectedKey={selectedAsset}
+                    onSelect={setSelectedAsset}
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            {isAmountValid ? (
+              <div className="billing-order-summary">
+                <div>
+                  <span>Payment method</span>
+                  <strong>
+                    {payMethod === 'crypto' && activeAssetOption
+                      ? `${activeAssetOption.token} · ${activeAssetOption.network}`
+                      : 'PayPal · USD'}
+                  </strong>
+                </div>
+                <div>
+                  <span>You pay</span>
+                  <strong>{formatUsdExact(numAmount)} USD</strong>
+                </div>
+              </div>
+            ) : null}
+
+            <button
+              className="btn btn-primary btn-lg pay-btn"
+              type="button"
+              disabled={
+                !isAmountValid ||
+                submitting ||
+                (payMethod === 'crypto' && !cryptoEnabled) ||
+                (payMethod === 'paypal' && !paypalEnabled)
+              }
+              onClick={() => void handlePay()}
+            >
+              {submitting
+                ? payMethod === 'crypto'
+                  ? 'Opening Crypto Cashier…'
+                  : 'Creating PayPal Order…'
+                : payMethod === 'crypto'
+                  ? !cryptoEnabled
+                    ? 'Crypto Unavailable'
+                    : isAmountValid
+                      ? `Continue to pay ${formatUsdExact(numAmount)}`
+                      : 'Continue to pay'
+                  : !paypalEnabled
+                    ? 'PayPal Unavailable'
+                    : isAmountValid
+                      ? `Pay ${formatUsdExact(numAmount)} with PayPal`
+                      : 'Pay with PayPal'}
+            </button>
+
+            {pendingCheckoutUrl ? (
+              <div className="promo-topup-bonus" role="region" aria-label="PayPal checkout link">
+                <div className="promo-bonus-copy" style={{ width: '100%' }}>
+                  <span>
+                    <strong>PayPal order ready</strong>: If PayPal did not open automatically, continue using the link below.
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '12px' }}>
+                    <a
+                      href={pendingCheckoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary"
+                    >
+                      Open PayPal Checkout
+                    </a>
+                    {watchPaymentId ? (
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => void handleCheckStatus()}
+                      >
+                        Check Payment Status
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        )}
 
         {payments.length > 0 ? (
           <section className="card billing-history-card" style={{ marginTop: '18px' }}>
@@ -387,14 +516,29 @@ export function Billing() {
             <ul className={`billing-payments ${payments.length > 3 ? 'is-scroll' : ''}`}>
               {payments.map((payment) => {
                 const safeInvoice = sanitizePayPalCheckoutUrl(payment.invoiceUrl)
+                const isCrypto = payment.provider === 'crypto'
                 return (
                   <li key={payment.id} className={`pay-row is-${payment.uiStatus}`}>
                     <div className="pay-top">
                       <div className="pay-main">
                         <strong>{formatUsdExact(payment.amountUsd)} USD</strong>
-                        <span className="pay-status">{payment.statusLabel}</span>
+                        <span className="pay-status">
+                          {payment.statusLabel}
+                          {isCrypto && payment.payAmount
+                            ? ` · ${payment.payAmount} ${payment.payCurrency?.split('_')[0]?.toUpperCase() ?? ''}`
+                            : ''}
+                        </span>
                       </div>
-                      {payment.canOpenInvoice && safeInvoice ? (
+                      {isCrypto && payment.canOpenInvoice ? (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm pay-invoice-btn"
+                          disabled={openingInvoiceId === payment.id}
+                          onClick={() => void handleOpenCryptoInvoice(payment.id)}
+                        >
+                          {openingInvoiceId === payment.id ? 'Opening…' : 'Open invoice'}
+                        </button>
+                      ) : payment.canOpenInvoice && safeInvoice ? (
                         <a
                           href={safeInvoice}
                           target="_blank"
@@ -406,7 +550,10 @@ export function Billing() {
                       ) : null}
                     </div>
                     <div className="pay-meta">
-                      <span className="mono-sm">{payment.orderId}</span>
+                      <span className="mono-sm">
+                        {payment.orderId}
+                        {isCrypto && payment.payNetwork ? ` · ${payment.payNetwork}` : ''}
+                      </span>
                       <span>{new Date(payment.createdAt).toLocaleString()}</span>
                     </div>
                   </li>

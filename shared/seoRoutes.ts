@@ -104,10 +104,30 @@ export function resolveRouteSeo(
       title: `${brand} Docs: Calibrated Decisions API & Scoring`,
       description: `Run structured classification, moderation, and rubric scoring workflows with the ${brand} Decisions endpoint across fast and flagship AI models.`,
     },
+    '/docs/models/images': {
+      canonicalPath: '/docs/models/images',
+      title: `${brand} Docs: Image Generation & Editing API`,
+      description: `Generate and edit images via /v1/images/generations using Grok Imagine 2, Gemini Flash Image, Imagen 4, and GPT Image on ${brand}.`,
+    },
+    '/docs/models/videos': {
+      canonicalPath: '/docs/models/videos',
+      title: `${brand} Docs: Video Generation & Polling API`,
+      description: `Create AI videos via POST /v1/videos and poll job status with Veo 3.1, Sora 2, Kling 2.1, and Grok Imagine Video on ${brand}.`,
+    },
+    '/docs/tools/voice': {
+      canonicalPath: '/docs/tools/voice',
+      title: `${brand} Docs: Voice STT Transcription & TTS API`,
+      description: `Transcribe audio and synthesize speech via /v1/tools/voice/stt, /v1/tools/voice/tts, and OpenAI /v1/audio/* routes on ${brand}.`,
+    },
     '/docs/models/connect': {
       canonicalPath: '/docs/models/connect',
       title: `${brand} Docs: Connect Cursor, Cline & Client SDKs`,
       description: `Drop ${brand} into Cursor, Cline, Claude Code, Roo Code, and OpenAI or Anthropic SDKs in seconds using one base URL and unified AI gateway key.`,
+    },
+    '/for-ai': {
+      canonicalPath: '/for-ai',
+      title: `${brand} Agent Discovery — Models & Endpoints Index`,
+      description: `Machine-readable AI model directory, llms.txt endpoints, and API documentation links for AI agents and research crawlers on ${brand}.`,
     },
     '/status': {
       canonicalPath: '/status',
@@ -187,12 +207,15 @@ export function resolveRouteSeo(
   }
 
   // Map /developers* alias routes to the corresponding /docs* metadata & canonical URL
-  const lookupPath =
+  let lookupPath =
     path === '/developers'
       ? '/docs'
       : path.startsWith('/developers/')
         ? `/docs/${path.slice('/developers/'.length)}`
         : path
+  if (lookupPath === '/docs/models/voice' || lookupPath === '/docs/voice') {
+    lookupPath = '/docs/tools/voice'
+  }
 
   if (lookupPath.startsWith('/admin')) {
     const adminMeta: Omit<RouteSeoMeta, 'path'> = {

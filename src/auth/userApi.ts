@@ -126,6 +126,11 @@ export const userApi = {
         body: JSON.stringify({ amountDollars }),
       },
     ),
+  createCryptoTopup: (amountDollars: number, asset: string) =>
+    request<{ ok: boolean; invoice: CryptoCashierInvoice }>('/api/user/billing/crypto/topup', {
+      method: 'POST',
+      body: JSON.stringify({ amountDollars, asset }),
+    }),
   captureTopup: (paymentId: string, paypalOrderId?: string) =>
     request<{ credited: boolean; already: boolean; status: string; amountCents: number }>(
       '/api/user/billing/capture',
@@ -155,6 +160,11 @@ export const userApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  createCryptoSubscription: (plan: string, asset: string) =>
+    request<{ ok: boolean; invoice: CryptoCashierInvoice }>('/api/user/subscriptions/crypto/purchase', {
+      method: 'POST',
+      body: JSON.stringify({ plan, asset }),
+    }),
   captureSubscription: (paymentId: string, paypalOrderId?: string) =>
     request<SubscriptionPaymentStatus>('/api/user/subscriptions/capture', {
       method: 'POST',
@@ -173,6 +183,11 @@ export const userApi = {
       '/api/user/rpm/purchase',
       { method: 'POST', body: JSON.stringify({ plan }) },
     ),
+  createCryptoRpm: (plan: string, asset: string) =>
+    request<{ ok: boolean; invoice: CryptoCashierInvoice }>('/api/user/rpm/crypto/purchase', {
+      method: 'POST',
+      body: JSON.stringify({ plan, asset }),
+    }),
   captureRpm: (paymentId: string, paypalOrderId?: string) =>
     request<{ credited: boolean; already: boolean; status: string; rpm: RpmState }>(
       '/api/user/rpm/capture',
@@ -198,6 +213,34 @@ export const userApi = {
       `/api/user/subscriptions/payment-status?${params.toString()}`,
     )
   },
+
+  cryptoInvoiceStatus: (flow: 'topup' | 'subscription' | 'rpm', paymentId: string) =>
+    request<{
+      invoice: CryptoCashierInvoice
+      access?: SubscriptionAccess
+      subscription?: SubscriptionRecord | null
+      rpm?: RpmState
+    }>(`/api/user/crypto/invoice/${encodeURIComponent(flow)}/${encodeURIComponent(paymentId)}`),
+
+  submitCryptoTx: (body: {
+    flow: 'topup' | 'subscription' | 'rpm'
+    paymentId: string
+    txHash: string
+    senderNote?: string
+  }) =>
+    request<{
+      ok: boolean
+      credited: boolean
+      confirming: boolean
+      message: string
+      invoice: CryptoCashierInvoice
+      access?: SubscriptionAccess
+      subscription?: SubscriptionRecord | null
+      rpm?: RpmState
+    }>('/api/user/crypto/submit-tx', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
 
   telegramBonus: async () => ({
     enabled: false,
@@ -332,6 +375,7 @@ export type RpmState = {
   termLabel?: string | null
   supportUrl: string
   cryptoEnabled: boolean
+  cryptoAssets?: CryptoWalletOption[]
   paypalEnabled?: boolean
   grantRpm: number | null
   grantExpiresAt?: string | null
@@ -390,6 +434,48 @@ export type CustomerStats = {
   }>
 }
 
+export type CryptoWalletOption = {
+  key: 'trx' | 'usdt_tron' | 'sol' | 'usdc_base'
+  token: 'TRX' | 'USDT' | 'SOL' | 'USDC'
+  network: string
+  networkFull: string
+  chain: 'tron' | 'solana' | 'base'
+  address: string
+  decimals: number
+  displayDecimals: number
+  accentColor: string
+  stablecoin: boolean
+}
+
+export type CryptoCashierInvoice = {
+  id: string
+  orderId: string
+  flow: 'topup' | 'subscription' | 'rpm'
+  title: string
+  planKey?: string | null
+  assetKey: 'trx' | 'usdt_tron' | 'sol' | 'usdc_base'
+  token: string
+  network: string
+  networkFull: string
+  chain: 'tron' | 'solana' | 'base'
+  address: string
+  amountCents: number
+  amountUsd: number
+  payAmount: string
+  expectedRawAmount: string
+  priceUsd: number
+  txHash: string | null
+  explorerUrl: string | null
+  senderNote: string | null
+  status: string
+  statusLabel: string
+  uiStatus: 'pending' | 'confirming' | 'credited' | 'expired' | 'failed' | 'unknown'
+  confirming: boolean
+  credited: boolean
+  createdAt: string
+  expiresAt: string
+}
+
 export type BillingConfig = {
   minTopupCents: number
   presets: number[]
@@ -406,6 +492,10 @@ export type BillingConfig = {
   paypal?: {
     enabled: boolean
     env: 'sandbox' | 'live'
+  }
+  crypto?: {
+    enabled: boolean
+    assets?: CryptoWalletOption[]
   }
   card?: {
     enabled: boolean
@@ -424,9 +514,15 @@ export type BillingPayment = {
   invoiceId: string | null
   invoiceUrl: string | null
   paymentId: string | null
+  txHash?: string | null
+  explorerUrl?: string | null
   orderId: string
   payCurrency: string | null
   payAmount: string | null
+  payAddress?: string | null
+  payNetwork?: string | null
+  senderNote?: string | null
+  expiresAt?: string | null
   tokensCredited: number
   createdAt: string
   creditedAt: string | null
@@ -543,6 +639,8 @@ export type SubscriptionsResponse = {
   offer?: SubscriptionOffer | null
   payMethods: string[]
   solanaEnabled: boolean
+  cryptoEnabled?: boolean
+  cryptoAssets?: CryptoWalletOption[]
   paypalEnabled?: boolean
   cardEnabled?: boolean
   history?: SubscriptionHistoryEntry[]

@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useCustomer } from '../auth/CustomerContext'
-import { userApi, type RpmState } from '../auth/userApi'
+import { CryptoAssetSelector, CryptoCashier } from '../components/CryptoCashier'
+import {
+  userApi,
+  type CryptoCashierInvoice,
+  type CryptoWalletOption,
+  type RpmState,
+} from '../auth/userApi'
 import { useToast } from '../components/Toast'
 import { lockPageScroll } from '../lib/scrollLock'
 import { isTopLevelWindow, sanitizePayPalCheckoutUrl } from '../lib/safePayPalUrl'
@@ -33,6 +39,9 @@ export function Rpm() {
   const [watchId, setWatchId] = useState<string | null>(null)
   const [watchToken, setWatchToken] = useState<string | null>(null)
   const [checkoutPlan, setCheckoutPlan] = useState<RpmCatalogPlan | null>(null)
+  const [payMethod, setPayMethod] = useState<'crypto' | 'paypal'>('crypto')
+  const [selectedAsset, setSelectedAsset] = useState<CryptoWalletOption['key']>('usdt_tron')
+  const [activeCryptoInvoice, setActiveCryptoInvoice] = useState<CryptoCashierInvoice | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -45,9 +54,20 @@ export function Rpm() {
 
   useEffect(() => {
     let cancelled = false
-    load().catch((reason) => {
-      if (!cancelled) toast(reason instanceof Error ? reason.message : 'Could not load RPM plans', 'error')
-    })
+    load()
+      .then((next) => {
+        if (cancelled) return
+        const firstCrypto = next.cryptoAssets?.[0]
+        if (firstCrypto) {
+          setSelectedAsset(firstCrypto.key)
+          setPayMethod('crypto')
+        } else if (next.paypalEnabled) {
+          setPayMethod('paypal')
+        }
+      })
+      .catch((reason) => {
+        if (!cancelled) toast(reason instanceof Error ? reason.message : 'Could not load RPM plans', 'error')
+      })
     return () => {
       cancelled = true
     }
@@ -145,6 +165,7 @@ export function Rpm() {
       if (e.key === 'Escape') {
         setCheckoutPlan(null)
         setPendingCheckoutUrl(null)
+        setActiveCryptoInvoice(null)
       }
     }
     document.addEventListener('keydown', onKey)
@@ -155,12 +176,36 @@ export function Rpm() {
     }
   }, [checkoutPlan])
 
+  const cryptoAssets = useMemo(() => data?.cryptoAssets ?? [], [data?.cryptoAssets])
+  const cryptoEnabled = Boolean(data?.cryptoEnabled && cryptoAssets.length > 0)
   const paypalEnabled = data?.paypalEnabled ?? true
   const plans = data?.plans ?? []
   const activeKey = data?.source === 'grant' ? 'custom' : (data?.planKey ?? 'free')
 
   const handleRpmPay = async () => {
-    if (!checkoutPlan || submitting || !paypalEnabled) return
+    if (!checkoutPlan || submitting) return
+
+    if (payMethod === 'crypto') {
+      if (!cryptoEnabled) {
+        toast('Crypto payments are currently unavailable', 'error')
+        return
+      }
+      setSubmitting(true)
+      setPendingCheckoutUrl(null)
+      try {
+        const res = await userApi.createCryptoRpm(checkoutPlan.key, selectedAsset)
+        setActiveCryptoInvoice(res.invoice)
+      } catch (reason) {
+        const msg = reason instanceof Error ? reason.message : 'Could not create crypto invoice'
+        toast(msg, 'error')
+        setBanner(msg)
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+
+    if (!paypalEnabled) return
     setSubmitting(true)
     setPendingCheckoutUrl(null)
     try {
@@ -206,13 +251,19 @@ export function Rpm() {
     }
   }
 
+  const closeModal = () => {
+    setCheckoutPlan(null)
+    setPendingCheckoutUrl(null)
+    setActiveCryptoInvoice(null)
+  }
+
   return (
     <div className="page rpm-page">
       <div className="studio-hero-header">
         <div className="studio-hero-title-group">
           <h1>RPM</h1>
           <p>
-            Requests per minute for this account. One plan covers every API key. Billed in USD via PayPal.
+            Requests per minute for this account. One plan covers every API key. Pay with Crypto or PayPal.
           </p>
         </div>
         {data ? (
@@ -282,6 +333,7 @@ export function Rpm() {
                     disabled={active || !plan.enabled}
                     onClick={() => {
                       setPendingCheckoutUrl(null)
+                      setActiveCryptoInvoice(null)
                       setCheckoutPlan(plan)
                     }}
                   >
@@ -300,22 +352,18 @@ export function Rpm() {
             className="rpm-modal-backdrop"
             type="button"
             aria-label="Close dialog"
-            onClick={() => {
-              setCheckoutPlan(null)
-              setPendingCheckoutUrl(null)
-            }}
+            onClick={closeModal}
           />
-          <div className="rpm-modal-panel">
+          <div className={`rpm-modal-panel ${activeCryptoInvoice ? 'is-cashier' : ''}`}>
             <div className="rpm-modal-header">
-              <h2 id="rpm-modal-title">Upgrade to {checkoutPlan.rpm} RPM</h2>
+              <h2 id="rpm-modal-title">
+                {activeCryptoInvoice ? 'Complete crypto payment' : `Upgrade to ${checkoutPlan.rpm} RPM`}
+              </h2>
               <button
                 className="btn btn-ghost btn-icon modal-close"
                 type="button"
                 aria-label="Close"
-                onClick={() => {
-                  setCheckoutPlan(null)
-                  setPendingCheckoutUrl(null)
-                }}
+                onClick={closeModal}
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
@@ -323,71 +371,122 @@ export function Rpm() {
               </button>
             </div>
 
-            <p className="rpm-modal-desc">
-              Get {checkoutPlan.rpm} requests per minute for 30 days, active across all API keys on your account.
-            </p>
+            {activeCryptoInvoice ? (
+              <CryptoCashier
+                invoice={activeCryptoInvoice}
+                onBack={() => setActiveCryptoInvoice(null)}
+                onInvoiceUpdated={setActiveCryptoInvoice}
+                onCredited={(_inv, extras) => {
+                  if (extras.rpm) {
+                    setData(extras.rpm)
+                    setBanner(`Active. Your account is now at ${extras.rpm.rpm} requests per minute.`)
+                  } else {
+                    void load()
+                    setBanner('RPM upgrade activated!')
+                  }
+                  void refresh()
+                }}
+              />
+            ) : (
+              <>
+                <p className="rpm-modal-desc">
+                  Get {checkoutPlan.rpm} requests per minute for 30 days, active across all API keys on your account.
+                </p>
 
-            <div className="rpm-modal-methods" style={{ gridTemplateColumns: '1fr' }}>
-              <button
-                type="button"
-                className={`rpm-method-btn ${paypalEnabled ? 'is-active' : ''}`}
-                disabled={!paypalEnabled}
-              >
-                <div className="rpm-method-top">
-                  <span className="rpm-method-title">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <rect x="2" y="5" width="20" height="14" rx="2" />
-                      <line x1="2" y1="10" x2="22" y2="10" />
-                    </svg>
-                    PayPal (USD)
-                  </span>
-                  <span className="rpm-method-price">${(checkoutPlan.priceCents / 100).toFixed(2)} USD</span>
-                </div>
-                <span className="rpm-method-note">
-                  {paypalEnabled
-                    ? 'Instant 30-day RPM activation upon PayPal approval'
-                    : 'PayPal credentials are not configured on this server'}
-                </span>
-              </button>
-            </div>
-
-            <div className="rpm-pay-action" style={{ display: 'grid', gap: '10px' }}>
-              <button
-                id="rpm-pay-btn"
-                className="btn btn-primary rpm-pay-submit"
-                type="button"
-                disabled={submitting || !paypalEnabled}
-                onClick={() => void handleRpmPay()}
-              >
-                {submitting
-                  ? 'Creating PayPal Order…'
-                  : !paypalEnabled
-                    ? 'PayPal Unavailable'
-                    : `Pay $${(checkoutPlan.priceCents / 100).toFixed(2)} with PayPal`}
-              </button>
-
-              {pendingCheckoutUrl ? (
-                <div style={{ display: 'grid', gap: '8px' }}>
-                  <a
-                    href={pendingCheckoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-secondary rpm-pay-submit"
+                <div className="rpm-modal-methods">
+                  <button
+                    type="button"
+                    className={`rpm-method-btn ${payMethod === 'crypto' ? 'is-active' : ''}`}
+                    disabled={!cryptoEnabled || submitting}
+                    onClick={() => setPayMethod('crypto')}
                   >
-                    Open PayPal Checkout
-                  </a>
-                  {watchId ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost rpm-pay-submit"
-                      onClick={() => void handleCheckStatus()}
-                    >
-                      Check Payment Status
-                    </button>
+                    <div className="rpm-method-top">
+                      <span className="rpm-method-title">Crypto</span>
+                      <span className="rpm-method-price">${(checkoutPlan.priceCents / 100).toFixed(2)} USD</span>
+                    </div>
+                    <span className="rpm-method-note">
+                      {cryptoEnabled
+                        ? 'USDT, USDC, SOL, or TRX direct settlement'
+                        : 'Crypto checkout is currently disabled'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`rpm-method-btn ${payMethod === 'paypal' ? 'is-active' : ''}`}
+                    disabled={!paypalEnabled || submitting}
+                    onClick={() => setPayMethod('paypal')}
+                  >
+                    <div className="rpm-method-top">
+                      <span className="rpm-method-title">PayPal (USD)</span>
+                      <span className="rpm-method-price">${(checkoutPlan.priceCents / 100).toFixed(2)} USD</span>
+                    </div>
+                    <span className="rpm-method-note">
+                      {paypalEnabled
+                        ? 'Instant 30-day RPM activation upon PayPal approval'
+                        : 'PayPal credentials are not configured'}
+                    </span>
+                  </button>
+                </div>
+
+                {payMethod === 'crypto' && cryptoEnabled ? (
+                  <CryptoAssetSelector
+                    assets={cryptoAssets}
+                    selectedKey={selectedAsset}
+                    onSelect={setSelectedAsset}
+                    compact
+                  />
+                ) : null}
+
+                <div className="rpm-pay-action" style={{ display: 'grid', gap: '10px' }}>
+                  <button
+                    id="rpm-pay-btn"
+                    className="btn btn-primary rpm-pay-submit"
+                    type="button"
+                    disabled={
+                      submitting ||
+                      (payMethod === 'crypto' && !cryptoEnabled) ||
+                      (payMethod === 'paypal' && !paypalEnabled)
+                    }
+                    onClick={() => void handleRpmPay()}
+                  >
+                    {submitting
+                      ? payMethod === 'crypto'
+                        ? 'Opening Crypto Cashier…'
+                        : 'Creating PayPal Order…'
+                      : payMethod === 'crypto'
+                        ? !cryptoEnabled
+                          ? 'Crypto Unavailable'
+                          : `Continue to pay $${(checkoutPlan.priceCents / 100).toFixed(2)}`
+                        : !paypalEnabled
+                          ? 'PayPal Unavailable'
+                          : `Pay $${(checkoutPlan.priceCents / 100).toFixed(2)} with PayPal`}
+                  </button>
+
+                  {pendingCheckoutUrl ? (
+                    <div style={{ display: 'grid', gap: '8px' }}>
+                      <a
+                        href={pendingCheckoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-secondary rpm-pay-submit"
+                      >
+                        Open PayPal Checkout
+                      </a>
+                      {watchId ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost rpm-pay-submit"
+                          onClick={() => void handleCheckStatus()}
+                        >
+                          Check Payment Status
+                        </button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
-              ) : null}
-            </div>
+              </>
+            )}
           </div>
         </div>,
         document.body,

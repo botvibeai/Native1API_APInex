@@ -32,6 +32,14 @@
   width: 100%;
 }
 
+.billing-layout.is-cashier {
+  max-width: 780px;
+}
+
+.billing-layout.is-cashier {
+  max-width: 780px;
+}
+
 .billing-main-card {
   position: relative;
   overflow: hidden;
@@ -472,6 +480,54 @@
 .method-card small {
   font-size: 12px;
   color: var(--text-muted);
+}
+
+.billing-order-summary {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.billing-order-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.billing-order-summary strong {
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.billing-order-summary {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.billing-order-summary > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.billing-order-summary strong {
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
 }
 
 .pay-btn {

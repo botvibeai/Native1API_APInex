@@ -1,10 +1,12 @@
 # Native1API
 
-> Unified multi-protocol AI gateway and high-speed LLM gateway platform offering over 50 AI models through one API key—replacing fragmented LLM gateways with lower USD token pricing, global multi-model routing, and drop-in OpenAI / Anthropic SDK compatibility.
+> Unified multi-protocol AI gateway and high-speed LLM & multimodal gateway offering 65+ AI models across chat, reasoning, calibrated decisions, image generation, video generation, and voice STT/TTS through one API key.
 
-## Core Pages
-- [Model Catalog](https://native1api.com/models): Directory of over 50 AI models (Claude, DeepSeek, GPT, Gemini, Grok, Kimi, GLM, and free-tier routes).
-- [API Documentation](https://native1api.com/docs): Setup guides for OpenAI SDK, Anthropic SDK, Claude Code, Codex, Cursor, and curl.
+## Core Pages & Machine-Readable Endpoints
+- [Public Model Catalog JSON](https://native1api.com/api/public/models): Unauthenticated live JSON catalog with every active model ID, provider, modality, context window, and USD pricing.
+- [Full Agent Specification](https://native1api.com/llms-full.txt): Complete model roster, pricing tables, and cURL examples.
+- [Model Catalog](https://native1api.com/models): Directory of 65+ AI models across Claude, GPT, Gemini, DeepSeek, xAI Grok, Kimi, GLM, Image, Video, Voice, and free-tier routes.
+- [API Documentation](https://native1api.com/docs): Setup guides for OpenAI SDK, Anthropic SDK, Image, Video, Voice, Claude Code, Codex, Cursor, and curl.
 - [Pricing Calculator](https://native1api.com/pricing): Token pricing, volume estimation, and savings comparison.
 - [System Status](https://native1api.com/status): Gateway uptime, response latencies, and service health.
 
@@ -13,5 +15,8 @@
 - Anthropic Messages: `POST /v1/messages` (Anthropic format with `x-api-key` or `Bearer` auth and `anthropic-version` header)
 - OpenAI Responses: `POST /v1/responses` (Responses API format, streaming and tools supported)
 - Typed Decisions: `POST /v1/decisions` (Structured classification and scoring workflows)
-- Model Discovery: `GET /v1/models`
+- Image Generation & Editing: `POST /v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations` (`grok-imagine-2`, `gemini-3.1-flash-image`, `gpt-image-1`, `imagen-4`, `flux-2-pro`)
+- Video Generation & Polling: `POST /v1/videos`, `POST /v1/videos/generations`, `GET /v1/videos/:videoId`, `GET /v1/videos/:videoId/content` (`veo-3.1`, `sora-2`, `kling-2.1`, `grok-imagine-video`)
+- Voice STT & TTS: `POST /v1/tools/voice/stt`, `POST /v1/tools/voice/tts`, `POST /v1/audio/transcriptions`, `POST /v1/audio/speech` (`nova-3`, `whisper-1`, `aura-2-thalia-en`, `tts-1`)
+- Model & Tool Discovery: `GET /v1/models`, `GET /v1/tools`
 - Account Telemetry: `GET /v1/balance`, `GET /v1/subscription`, `GET /v1/rpm`

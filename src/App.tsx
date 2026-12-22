@@ -45,6 +45,15 @@ const DevModelsMessagesPage = lazy(() =>
 const DevModelsDecisionsPage = lazy(() =>
   import('./developers/pages').then((m) => ({ default: m.DevModelsDecisionsPage })),
 )
+const DevModelsImagesPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsImagesPage })),
+)
+const DevModelsVideosPage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsVideosPage })),
+)
+const DevModelsVoicePage = lazy(() =>
+  import('./developers/pages').then((m) => ({ default: m.DevModelsVoicePage })),
+)
 const DevModelsConnectPage = lazy(() =>
   import('./developers/pages').then((m) => ({ default: m.DevModelsConnectPage })),
 )
@@ -324,6 +333,10 @@ function developerChildRoutes() {
       <Route path="models/responses" element={<DevModelsResponsesPage />} />
       <Route path="models/messages" element={<DevModelsMessagesPage />} />
       <Route path="models/decisions" element={<DevModelsDecisionsPage />} />
+      <Route path="models/images" element={<DevModelsImagesPage />} />
+      <Route path="models/videos" element={<DevModelsVideosPage />} />
+      <Route path="models/voice" element={<DevModelsVoicePage />} />
+      <Route path="tools/voice" element={<DevModelsVoicePage />} />
       <Route path="models/connect" element={<DevModelsConnectPage />} />
       <Route path="*" element={<DeveloperSectionHome />} />
     </>

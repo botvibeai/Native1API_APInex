@@ -116,8 +116,8 @@ export function Models() {
           <h1>AI Gateway Models &amp; Pricing</h1>
           <p>
             {loading && models.length === 0
-              ? 'Loading over 50 AI models…'
-              : `Over 50 AI models (${models.length} live) on our LLM gateway across OpenAI, Anthropic, Gemini, DeepSeek & open weights`}
+              ? 'Loading over 65 AI models…'
+              : `Over 65 AI models (${models.length} live) on our gateway across Chat, Decisions, Image, Video & Voice`}
           </p>
         </div>
       </div>

@@ -1,0 +1,494 @@
+.crypto-selector-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(179, 136, 255, 0.24);
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.crypto-selector-panel.is-compact {
+  padding: 12px;
+  gap: 10px;
+}
+
+.crypto-selector-group {
+  display: grid;
+  gap: 8px;
+}
+
+.crypto-selector-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.crypto-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crypto-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.18s ease, background 0.18s ease, color 0.18s ease;
+}
+
+.crypto-chip:hover {
+  border-color: rgba(179, 136, 255, 0.45);
+  color: var(--text);
+}
+
+.crypto-chip.is-active {
+  border-color: rgba(179, 136, 255, 0.85);
+  background: rgba(179, 136, 255, 0.14);
+  color: #f8fafc;
+  box-shadow: 0 0 0 1px rgba(179, 136, 255, 0.25);
+}
+
+.crypto-chip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.crypto-selector-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.crypto-selector-summary strong {
+  color: #e9d5ff;
+  font-weight: 650;
+}
+
+/* Crypto Cashier View */
+.cashier-shell {
+  display: grid;
+  gap: 16px;
+}
+
+.cashier-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cashier-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cashier-back-btn:hover {
+  color: #f8fafc;
+  border-color: rgba(179, 136, 255, 0.45);
+}
+
+.cashier-order-ref {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cashier-card {
+  display: grid;
+  gap: 18px;
+  padding: 24px;
+  border-radius: 20px;
+  background:
+    radial-gradient(500px 220px at 0% 0%, rgba(179, 136, 255, 0.14), transparent 62%),
+    linear-gradient(155deg, rgba(18, 24, 36, 0.96), rgba(10, 14, 22, 0.99));
+  border: 1px solid rgba(179, 136, 255, 0.24);
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.44);
+}
+
+.cashier-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.cashier-eyebrow {
+  display: block;
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #c9a8ff;
+}
+
+.cashier-header h2 {
+  margin: 4px 0 0;
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  color: #f8fafc;
+}
+
+.cashier-usd-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.42);
+  background: rgba(251, 191, 36, 0.1);
+  color: #fde68a;
+  font-size: 14px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cashier-meta-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.cashier-meta-col {
+  display: grid;
+  gap: 4px;
+}
+
+.cashier-meta-col + .cashier-meta-col {
+  padding-left: 18px;
+  border-left: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.cashier-meta-col span {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cashier-meta-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.cashier-meta-value small {
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.cashier-body-grid {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.cashier-qr-col {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.cashier-qr-col small {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.cashier-details-col {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.cashier-field-group {
+  display: grid;
+  gap: 7px;
+}
+
+.cashier-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.cashier-expiry {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #fde68a;
+  font-variant-numeric: tabular-nums;
+}
+
+.cashier-expiry.is-expired {
+  color: #fca5a5;
+}
+
+.cashier-copy-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.36);
+}
+
+.cashier-copy-value {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cashier-amount-text {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+
+.cashier-address-text {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 13px;
+  color: #e2e8f0;
+  word-break: break-all;
+}
+
+.cashier-unit {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.cashier-copy-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.cashier-warning-box {
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fde68a;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.cashier-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.32);
+  font-size: 13px;
+}
+
+.cashier-status-bar.is-credited {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+}
+
+.cashier-status-bar.is-expired,
+.cashier-status-bar.is-failed {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(239, 68, 68, 0.1);
+  color: #fecaca;
+}
+
+.cashier-status-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 650;
+}
+
+.cashier-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #fbbf24;
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.65);
+  flex-shrink: 0;
+}
+
+.cashier-status-bar.is-credited .cashier-status-dot {
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.65);
+}
+
+.cashier-status-bar.is-expired .cashier-status-dot,
+.cashier-status-bar.is-failed .cashier-status-dot {
+  background: #f87171;
+  box-shadow: none;
+}
+
+.cashier-status-right {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cashier-proof-form {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.cashier-proof-head {
+  display: grid;
+  gap: 3px;
+}
+
+.cashier-proof-head strong {
+  font-size: 14px;
+  color: #f8fafc;
+}
+
+.cashier-proof-head small {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cashier-proof-grid {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.cashier-proof-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cashier-proof-field span {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.cashier-proof-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.cashier-explorer-link {
+  color: #c9a8ff;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+@media (max-width: 720px) {
+  .cashier-body-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cashier-proof-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cashier-card {
+    padding: 16px;
+  }
+}
+
+.crypto-qr-frame {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.38);
+  flex-shrink: 0;
+}
+
+.crypto-qr-empty {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.crypto-qr-badge {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #7c3aed;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+.crypto-qr-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+

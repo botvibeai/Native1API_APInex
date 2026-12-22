@@ -12,6 +12,9 @@ export const PROVIDER_ORDER = [
   'Mimo',
   'Tencent',
   'Muse',
+  'Image',
+  'Video',
+  'Voice',
   'Uncensored Group',
   'Jev Group',
 ] as const
@@ -20,6 +23,9 @@ export function normalizeProviderName(provider: string) {
   const raw = provider.trim()
   const slug = raw.toLowerCase()
   if (slug === 'free') return 'Free'
+  if (slug === 'image' || slug === 'images' || slug === 'image generation') return 'Image'
+  if (slug === 'video' || slug === 'videos' || slug === 'video generation') return 'Video'
+  if (slug === 'voice' || slug === 'audio' || slug === 'speech' || slug === 'tts' || slug === 'stt') return 'Voice'
   if (
     slug === 'uncensored' ||
     slug === 'uncensored group' ||

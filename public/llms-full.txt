@@ -1,6 +1,6 @@
 # Native1API — Full Specification & Documentation
 
-Native1API (`Native1API.com`) is a unified AI gateway and LLM gateway providing lower-cost multi-protocol routing across over 50 AI models than traditional LLM gateways, using a single API key and shared USD balance wallet.
+Native1API (`Native1API.com`) is a unified AI gateway and LLM gateway providing lower-cost multi-protocol routing across 65+ AI models (chat, reasoning, calibrated decisions, image generation, video generation, and voice STT/TTS), using a single API key and shared USD balance wallet.
 
 ## Authentication
 Create a customer API key in the console (`https://native1api.com/keys`) and pass it using either standard header:
@@ -22,16 +22,29 @@ Create a customer API key in the console (`https://native1api.com/keys`) and pas
 
 4. **Typed Decisions**
    - Endpoint: `POST https://native1api.com/v1/decisions`
-   - Supports structured scoring, classification, and rubric evaluation workflows.
+   - Supports structured scoring, classification, and rubric evaluation workflows (`drex-v2.0`, `jev-1.13`, `subq-snap-preview`, `free/drex-v2.0`).
 
-5. **Discovery & Account Endpoints**
-   - `GET https://native1api.com/v1/models` — Returns OpenAI-compatible model lists covering over 50 active AI models.
-   - `GET https://native1api.com/v1/balance` — Returns current spendable USD balance and API key spend limits.
-   - `GET https://native1api.com/v1/subscription` — Returns active daily or subscription token pool usage and reset timestamps.
-   - `GET https://native1api.com/v1/rpm` — Returns active requests-per-minute quota and tier.
+5. **Image Generation & Editing**
+   - Endpoints: `POST https://native1api.com/v1/images/generations`, `POST /v1/images/edits`, `POST /v1/images/variations`
+   - Models: `grok-imagine-2`, `gemini-3.1-flash-image`, `gpt-image-1`, `imagen-4`, `flux-2-pro`.
+
+6. **Video Generation & Content**
+   - Endpoints: `POST https://native1api.com/v1/videos`, `POST /v1/videos/generations`, `GET /v1/videos/:videoId`, `GET /v1/videos/:videoId/content`
+   - Models: `veo-3.1`, `sora-2`, `kling-2.1`, `grok-imagine-video`.
+
+7. **Voice Speech-to-Text (STT) & Text-to-Speech (TTS)**
+   - APInex Native: `POST https://native1api.com/v1/tools/voice/stt` (`nova-3`, 400 tokens/s), `POST https://native1api.com/v1/tools/voice/tts` (`aura-2-thalia-en`, `aura-2-andromeda-en`, `aura-2-estrella-es`, 60 tokens/char).
+   - OpenAI Audio Aliases: `POST /v1/audio/transcriptions`, `POST /v1/audio/translations`, `POST /v1/audio/speech` (`whisper-1`, `tts-1`, `tts-1-hd`).
+
+8. **Discovery & Account Endpoints**
+   - `GET https://native1api.com/api/public/models` — Unauthenticated live catalog JSON of all active models and USD pricing.
+   - `GET https://native1api.com/v1/models` — Authenticated OpenAI-compatible model list.
+   - `GET https://native1api.com/v1/tools` — Authenticated Voice, Image, and Video tool capability catalog.
+   - `GET https://native1api.com/v1/balance`, `GET /v1/subscription`, `GET /v1/rpm`.
 
 ## Public Documentation & Machine-Readable Endpoints
 - Full developer documentation: `https://native1api.com/docs`
+- AI agent discovery directory: `https://native1api.com/for-ai.md`
 - AI agent discovery manifest: `https://native1api.com/.well-known/ard.json`
 - Sitemap: `https://native1api.com/sitemap.xml`
-- Markdown content negotiation: Request public pages (`/`, `/pricing`, `/models`, `/docs`, `/status`) with `Accept: text/markdown`.
+- Markdown mirrors: append `.md` to public documentation routes (e.g., `/models.md`, `/pricing.md`, `/docs/models/images.md`, `/developers/tools/voice.md`) or pass `Accept: text/markdown`.

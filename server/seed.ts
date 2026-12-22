@@ -168,6 +168,7 @@ export async function ensureUpstreamAndPricing() {
     }
   }
   await syncLiveCatalogDefaultsOnce()
+  await ensureMultimodalDefaults()
 }
 
 const LIVE_REPRICED_MODEL_IDS = new Set(['gemini-4-argon', 'muse-spark-1.3'])
@@ -238,6 +239,49 @@ export async function syncLiveCatalogDefaultsOnce(): Promise<{ inserted: number;
     console.log(`[seed] Synced live APInex pricing (${inserted} added, ${repriced} repriced, ${reweighted} free weights updated at ${multiplier}x)`)
   }
   return { inserted, repriced, reweighted }
+}
+
+export async function ensureMultimodalDefaults(): Promise<{ inserted: number }> {
+  if (await getSetting('multimodal_catalog_seed_2026_12_v1')) {
+    return { inserted: 0 }
+  }
+
+  const count = ((await db.prepare('SELECT COUNT(*) as n FROM model_catalog').get()) as { n: number })?.n ?? 0
+  if (count === 0) {
+    return { inserted: 0 }
+  }
+
+  const rawMult = Number(await getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0'))
+  const multiplier = Number.isFinite(rawMult) && rawMult >= 1 && rawMult <= 50 ? rawMult : 5.0
+  const maxOrder = ((await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM model_catalog').get()) as { n: number })?.n ?? 0
+  let nextOrder = maxOrder
+  const now = nowIso()
+
+  const insertModel = db.prepare(`
+    INSERT INTO model_catalog
+      (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at, upstream_id, upstream_provider, token_weight, sort_order)
+    VALUES (?, ?, ?, ?, ?, ?, 'active', '[]', ?, ?, 'apinex', ?, ?)
+  `)
+
+  let inserted = 0
+  await db.transaction(async () => {
+    for (const [modelId, spec] of Object.entries(APINEX_CATALOG_DEFAULTS)) {
+      if (spec.provider !== 'Image' && spec.provider !== 'Video' && spec.provider !== 'Voice') continue
+      const existing = (await db.prepare('SELECT id FROM model_catalog WHERE id = ?').get(modelId)) as { id: string } | undefined
+      if (existing) continue
+      const inMicros = Math.round(spec.dollarsPer1M * multiplier * 1_000_000)
+      const outMicros = Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000)
+      nextOrder += 10
+      await insertModel.run(modelId, spec.provider, spec.name, spec.contextWindow, inMicros, outMicros, now, modelId, spec.tokenWeight, nextOrder)
+      inserted += 1
+    }
+  })()
+
+  await setSetting('multimodal_catalog_seed_2026_12_v1', '1')
+  if (inserted > 0) {
+    console.log(`[seed] Added ${inserted} Image, Video, and Voice models at ${multiplier}x`)
+  }
+  return { inserted }
 }
 
 export async function ensureDefaultModels() {
