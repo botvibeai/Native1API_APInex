@@ -14,11 +14,23 @@ function googleClientSecret() {
 }
 export function siteBaseUrl() {
     const site = process.env.SITE_URL?.trim();
-    if (site && site !== 'MY_APP_URL')
-        return site.replace(/\/+$/, '');
+    if (site && site !== 'MY_APP_URL') {
+        try {
+            return new URL(site).origin.toLowerCase();
+        }
+        catch {
+            return site.replace(/\/+$/, '');
+        }
+    }
     const app = process.env.APP_URL?.trim();
-    if (app && app !== 'MY_APP_URL')
-        return app.replace(/\/+$/, '');
+    if (app && app !== 'MY_APP_URL') {
+        try {
+            return new URL(app).origin.toLowerCase();
+        }
+        catch {
+            return app.replace(/\/+$/, '');
+        }
+    }
     return 'https://native1api.com';
 }
 export function googleRedirectUri() {

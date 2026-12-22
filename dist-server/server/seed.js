@@ -154,6 +154,63 @@ export async function ensureUpstreamAndPricing() {
             console.log(`[seed] Migrated default catalog pricing to 5x (${updated} models updated)`);
         }
     }
+    await syncLiveCatalogDefaultsOnce();
+}
+const LIVE_REPRICED_MODEL_IDS = new Set(['gemini-4-argon', 'muse-spark-1.3']);
+export async function syncLiveCatalogDefaultsOnce() {
+    if (await getSetting('pricing_live_sync_2026_12_v1')) {
+        return { inserted: 0, repriced: 0, reweighted: 0 };
+    }
+    const count = (await db.prepare('SELECT COUNT(*) as n FROM model_catalog').get())?.n ?? 0;
+    if (count === 0) {
+        await setSetting('pricing_live_sync_2026_12_v1', '1');
+        return { inserted: 0, repriced: 0, reweighted: 0 };
+    }
+    const rawMult = Number(await getSetting('price_multiplier', process.env.PRICE_MULTIPLIER || '5.0'));
+    const multiplier = Number.isFinite(rawMult) && rawMult >= 1 && rawMult <= 50 ? rawMult : 5.0;
+    const maxOrder = (await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS n FROM model_catalog').get())?.n ?? 0;
+    let nextOrder = maxOrder;
+    const now = nowIso();
+    const insertModel = db.prepare(`
+    INSERT INTO model_catalog
+      (id, provider, name, context_window, input_price_micros, output_price_micros, status, tags_json, created_at, upstream_id, upstream_provider, token_weight, sort_order)
+    VALUES (?, ?, ?, ?, ?, ?, 'active', '[]', ?, ?, 'apinex', ?, ?)
+  `);
+    const updatePrice = db.prepare(`UPDATE model_catalog SET input_price_micros = ?, output_price_micros = ? WHERE id = ?`);
+    const updateWeight = db.prepare(`UPDATE model_catalog SET token_weight = ? WHERE id = ?`);
+    let inserted = 0;
+    let repriced = 0;
+    let reweighted = 0;
+    await db.transaction(async () => {
+        for (const [modelId, spec] of Object.entries(APINEX_CATALOG_DEFAULTS)) {
+            const existing = (await db
+                .prepare('SELECT id, provider, input_price_micros, output_price_micros, token_weight FROM model_catalog WHERE id = ?')
+                .get(modelId));
+            const isFree = spec.provider === 'Free';
+            const inMicros = isFree ? 0 : Math.round(spec.dollarsPer1M * multiplier * 1_000_000);
+            const outMicros = isFree ? 0 : Math.round((spec.outputDollarsPer1M ?? spec.dollarsPer1M) * multiplier * 1_000_000);
+            if (!existing) {
+                nextOrder += 10;
+                await insertModel.run(modelId, spec.provider, spec.name, spec.contextWindow, inMicros, outMicros, now, modelId, spec.tokenWeight, nextOrder);
+                inserted += 1;
+                continue;
+            }
+            if (isFree && existing.provider === 'Free' && existing.token_weight !== spec.tokenWeight) {
+                await updateWeight.run(spec.tokenWeight, modelId);
+                reweighted += 1;
+            }
+            else if (LIVE_REPRICED_MODEL_IDS.has(modelId) &&
+                (existing.input_price_micros !== inMicros || existing.output_price_micros !== outMicros)) {
+                await updatePrice.run(inMicros, outMicros, modelId);
+                repriced += 1;
+            }
+        }
+    })();
+    await setSetting('pricing_live_sync_2026_12_v1', '1');
+    if (inserted || repriced || reweighted) {
+        console.log(`[seed] Synced live APInex pricing (${inserted} added, ${repriced} repriced, ${reweighted} free weights updated at ${multiplier}x)`);
+    }
+    return { inserted, repriced, reweighted };
 }
 export async function ensureDefaultModels() {
     const count = (await db.prepare('SELECT COUNT(*) as n FROM model_catalog').get())?.n ?? 0;

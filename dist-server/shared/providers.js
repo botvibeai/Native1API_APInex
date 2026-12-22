@@ -8,8 +8,11 @@ export const PROVIDER_ORDER = [
     'DeepSeek',
     'GLM',
     'Grok',
+    'MiniMax',
+    'Mimo',
     'Tencent',
     'Muse',
+    'Uncensored Group',
     'Jev Group',
 ];
 export function normalizeProviderName(provider) {
@@ -17,6 +20,11 @@ export function normalizeProviderName(provider) {
     const slug = raw.toLowerCase();
     if (slug === 'free')
         return 'Free';
+    if (slug === 'uncensored' ||
+        slug === 'uncensored group' ||
+        slug === 'uncensored-group') {
+        return 'Uncensored Group';
+    }
     if (slug === 'jev' ||
         slug === 'jev group' ||
         slug === 'jev-group' ||
@@ -40,6 +48,10 @@ export function normalizeProviderName(provider) {
         return 'GLM';
     if (slug.includes('deepseek'))
         return 'DeepSeek';
+    if (slug === 'minimax' || slug.includes('minimax'))
+        return 'MiniMax';
+    if (slug === 'mimo' || slug.includes('mimo'))
+        return 'Mimo';
     if (slug === 'tencent' || slug.includes('tencent') || slug === 'hunyuan')
         return 'Tencent';
     if (slug === 'muse' || slug.includes('muse'))

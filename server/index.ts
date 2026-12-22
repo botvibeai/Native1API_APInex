@@ -227,6 +227,16 @@ app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer' }, (_request
   done(null, body)
 })
 
+function normalizeCorsOrigin(raw: string | undefined): string {
+  const trimmed = (raw ?? '').trim().replace(/\/+$/, '')
+  if (!trimmed || trimmed === 'MY_APP_URL') return ''
+  try {
+    return new URL(trimmed).origin.toLowerCase()
+  } catch {
+    return trimmed.toLowerCase()
+  }
+}
+
 const defaultLocalOrigins = [
   'http://localhost:3000',
   'http://127.0.0.1:3000',
@@ -241,12 +251,12 @@ const defaultLocalOrigins = [
 
 const corsOrigins = (process.env.CORS_ORIGINS ?? '')
   .split(',')
-  .map((item) => item.trim())
+  .map((item) => normalizeCorsOrigin(item))
   .filter(Boolean)
 
-const envOrigins = [process.env.SITE_URL, process.env.APP_URL]
-  .map((item) => (item ?? '').trim().replace(/\/+$/, ''))
-  .filter((item) => Boolean(item) && item !== 'MY_APP_URL')
+const envOrigins = [process.env.SITE_URL, process.env.APP_URL, process.env.API_ORIGIN]
+  .map((item) => normalizeCorsOrigin(item))
+  .filter(Boolean)
 
 const trustedApiOrigins = Array.from(
   new Set([...(corsOrigins.length > 0 ? corsOrigins : defaultLocalOrigins), ...envOrigins]),
@@ -284,7 +294,8 @@ await app.register(cors, {
             originCb(null, true)
             return
           }
-          if (trustedApiOrigins.includes(origin)) {
+          const normalizedOrigin = normalizeCorsOrigin(origin)
+          if (normalizedOrigin && trustedApiOrigins.includes(normalizedOrigin)) {
             originCb(null, true)
             return
           }

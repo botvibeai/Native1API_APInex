@@ -2,7 +2,7 @@
 
 This is a **recommended, source-reviewed deployment recipe**, not a record of a tested production deployment. No Linux installation, build, service startup, HTTPS issuance, backup/restore, or live API request was run while writing it. Adapt and validate it on your VPS before admitting traffic.
 
-Examples target a Debian/Ubuntu-style Linux VPS with systemd (for example, Ubuntu 24.04 or Debian 12), a local persistent filesystem, and direct Internet access to Caddy. Other distributions require different installation commands. Every `example.com`, `REPLACE_*`, sample key, and `deploy` account below is a placeholder; replace it before use. No example contains a real secret.
+Examples target a Debian/Ubuntu-style Linux VPS with systemd (for example, Ubuntu 24.04 or Debian 12), a local persistent filesystem, and direct Internet access to Caddy. Other distributions require different installation commands. Every `REPLACE_*`, sample key, and `deploy` account below is a placeholder; replace it before use. No example contains a real secret.
 
 ## 1. Architecture and prerequisites
 
@@ -10,8 +10,9 @@ Examples target a Debian/Ubuntu-style Linux VPS with systemd (for example, Ubunt
 Internet HTTPS :443
         |
       Caddy (HTTP :80 for redirects / certificate validation)
-        |-- example.com                  -> same built frontend
-        |-- admin.example.com            -> same built frontend, /admin/login
+        |-- native1api.com               -> same built frontend (+ /v1 gateway)
+        |-- www.native1api.com           -> redirects or serves storefront
+        |-- admin.native1api.com         -> same built frontend, /admin/login
         |-- /api, /api/*, /v1, /v1/*,
         |   /i, /i/* on either hostname   -> 127.0.0.1:8787, paths unchanged
         |
@@ -96,9 +97,10 @@ PORT=8787
 
 SITE_NAME=Native1API
 SITE_URL=https://native1api.com
-ADMIN_ALLOWED_HOSTS=admin.native1api.com,native1api.com
-CORS_ORIGINS=https://native1api.com,https://admin.native1api.com
-COOKIE_DOMAIN=.native1api.com
+ADMIN_ALLOWED_HOSTS=admin.native1api.com,native1api.com,www.native1api.com
+CORS_ORIGINS=https://native1api.com,https://www.native1api.com,https://admin.native1api.com
+# Leave empty to auto-derive .native1api.com from SITE_URL in production
+COOKIE_DOMAIN=
 
 API_BASE_URL=https://native1api.com/v1
 API_ORIGIN=https://native1api.com
@@ -113,7 +115,8 @@ ADMIN_PASSWORD=REPLACE_WITH_A_UNIQUE_RANDOM_ADMIN_PASSWORD
 # Required for customer Google sign-in; leave both blank only if intentionally disabled.
 GOOGLE_CLIENT_ID=REPLACE_WITH_GOOGLE_WEB_CLIENT_ID
 GOOGLE_CLIENT_SECRET=REPLACE_WITH_GOOGLE_WEB_CLIENT_SECRET
-GOOGLE_REDIRECT_URI=https://example.com/api/user/auth/google/callback
+# Leave empty to auto-derive https://native1api.com/api/user/auth/google/callback from SITE_URL
+GOOGLE_REDIRECT_URI=
 ```
 
 ```sh
@@ -125,22 +128,22 @@ systemd reads this root-only file and passes its values to Node. `dotenv/config`
 
 ### Admin hostname and cookies
 
-- Open `https://admin.example.com/admin/login`; `/` remains the storefront landing route even on the admin hostname. Both names serve the **same** `dist/` and talk to the same backend.
-- `ADMIN_ALLOWED_HOSTS` takes comma-separated **hostnames**, not URLs or paths. The backend also derives `admin.<SITE_URL hostname>` and `dev-admin.<SITE_URL hostname>` as allowed names. It is an additive list, not an exclusive allowlist. Caddy below exposes only the two intended names; do not create wildcard ingress or route the derived development hostname to production.
-- The frontend recognizes the `admin.`/`dev-admin.` prefixes and `/admin` paths. Runtime `ADMIN_ALLOWED_HOSTS` is not injected into a browser environment. Prefer the shown `admin.` hostname; a different hostname must be separately checked with `/admin/login` and the backend allowlist.
+- Open `https://admin.native1api.com/admin/login`; `/` remains the storefront landing route even on the admin hostname. Both names serve the **same** `dist/` and talk to the same backend.
+- `ADMIN_ALLOWED_HOSTS` takes comma-separated **hostnames**, not URLs or paths. The backend also derives `admin.<SITE_URL hostname>` and `dev-admin.<SITE_URL hostname>` as allowed names. It is an additive list, not an exclusive allowlist. Caddy below exposes only the intended `native1api.com` hostnames; do not create wildcard ingress or route the derived development hostname to production.
+- The frontend recognizes the `admin.`/`dev-admin.` prefixes and `/admin` paths. Runtime `ADMIN_ALLOWED_HOSTS` is not injected into a browser environment. Prefer the shown `admin.native1api.com` hostname; a different hostname must be separately checked with `/admin/login` and the backend allowlist.
 - In production, admin API routes reject storefront hosts and localhost/loopback hosts. Preserve the public `Host` at the proxy; replacing it with `127.0.0.1:8787` breaks admin access. Loading an `/admin` UI route on the storefront is **not** proof of API authorization: the backend host check is the enforcement boundary.
 - `NODE_ENV=production` makes session cookies `Secure`, `HttpOnly`, and `SameSite=Lax`. Use HTTPS, not an HTTP browser session to the loopback backend.
-- `COOKIE_DOMAIN=.example.com` shares **customer `user_session` and OAuth `oauth_state` cookies** between storefront and admin. It is needed when customer sign-in starts on admin but the canonical callback lands on the storefront. The default is derived from `SITE_URL`, but an explicit value makes the intended scope clear. Use the narrowest common parent you own; do not host untrusted tenants on its subdomains.
-- **`admin_session` remains host-only**, even with `COOKIE_DOMAIN` set. Do not widen admin cookies with a reverse-proxy cookie rewrite.
+- Leaving `COOKIE_DOMAIN` blank auto-derives `.native1api.com` from `SITE_URL` in production, sharing **customer `user_session` and OAuth `oauth_state` cookies** between `native1api.com` and `admin.native1api.com`. Set an explicit value only if you need to override that derived parent domain. Never host untrusted tenants on subdomains under `.native1api.com`.
+- **`admin_session` remains host-only**, even with `COOKIE_DOMAIN` derived or set. Do not widen admin cookies with a reverse-proxy cookie rewrite.
 - Admin login accepts the password only; the seeded account's internal email is `admin@localhost`, not a configurable login email. Startup seeds it from `ADMIN_PASSWORD`. Changing the password and restarting updates its hash and revokes its sessions. Leaving `ADMIN_PASSWORD` unset is not a safe revocation mechanism for a database that already contains an admin account.
 
 ### Google configuration
 
 Create a Google OAuth **Web application** client with your actual values:
 
-- Authorized JavaScript origins: `https://example.com` and `https://admin.example.com`.
-- Authorized redirect URI: exactly `https://example.com/api/user/auth/google/callback` (no trailing slash). Keep it identical to `GOOGLE_REDIRECT_URI`.
-- Configure the consent screen, authorized domain, publishing status, and any test-user restrictions for your audience.
+- Authorized JavaScript origins: `https://native1api.com`, `https://www.native1api.com`, and `https://admin.native1api.com`.
+- Authorized redirect URI: exactly `https://native1api.com/api/user/auth/google/callback` (no trailing slash). Leave `GOOGLE_REDIRECT_URI` empty to auto-derive this exact URL from `SITE_URL`, or set them identically.
+- Configure the consent screen, authorized domain (`native1api.com`), publishing status, and any test-user restrictions for your audience.
 
 `SITE_URL` is the canonical public origin for OAuth redirects, not the admin origin. Customer email/password registration/login is retired in the current routes; Google is the supported customer login, and the server currently permits only verified consumer `gmail.com` accounts, not Workspace/custom-domain accounts. If you do not configure Google, the storefront can load but customer onboarding is not complete. Do not run OAuth/token exchanges merely as an unattended deployment smoke test.
 
@@ -261,14 +264,18 @@ Confirm the listener is **127.0.0.1:8787**, not `0.0.0.0:8787` or `[::]:8787`. S
 
 ## 6. Caddy: automatic HTTPS, host-safe proxy, and frontend
 
-Create `/etc/caddy/Caddyfile`, substituting your two actual hostnames and certificate contact email:
+Create `/etc/caddy/Caddyfile` for `native1api.com`, `www.native1api.com`, and `admin.native1api.com`:
 
 ```caddyfile
 {
-    email REPLACE_WITH_CERTIFICATE_CONTACT_EMAIL
+    email support@native1api.com
 }
 
-example.com, admin.example.com {
+www.native1api.com {
+    redir https://native1api.com{uri} permanent
+}
+
+native1api.com, admin.native1api.com {
     root * /srv/native1api/www/dist
 
     route {
@@ -309,7 +316,7 @@ example.com, admin.example.com {
                 Permissions-Policy "camera=(), microphone=(), geolocation=()"
                 Cross-Origin-Opener-Policy same-origin
                 Cross-Origin-Resource-Policy same-origin
-                Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
+                Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https: blob:; connect-src 'self' https: wss:; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
                 Strict-Transport-Security "max-age=31536000; includeSubDomains"
                 Cache-Control no-cache
             }
@@ -347,54 +354,54 @@ Run these on your deployment only after DNS, TLS, services, and actual placehold
 
 ```sh
 # HTTPS frontend and deep-link SPA fallback on both hostnames: expect 200 HTML.
-curl --silent --show-error --head https://example.com/
-curl --silent --show-error --head https://example.com/models
-curl --silent --show-error --head https://admin.example.com/admin/login
+curl --silent --show-error --head https://native1api.com/
+curl --silent --show-error --head https://native1api.com/models
+curl --silent --show-error --head https://admin.native1api.com/admin/login
 
 # HTTP redirects to HTTPS; both API origins return a health JSON with ok=true.
-curl --silent --show-error --head http://example.com/
-curl --fail --silent --show-error --max-time 10 https://example.com/api/health
-curl --fail --silent --show-error --max-time 10 https://admin.example.com/api/health
+curl --silent --show-error --head http://native1api.com/
+curl --fail --silent --show-error --max-time 10 https://native1api.com/api/health
+curl --fail --silent --show-error --max-time 10 https://admin.native1api.com/api/health
 
 # Private paths must return 404, not the SPA document.
-curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://example.com/.env
-curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://example.com/.git/config
-curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://example.com/data/gateway.sqlite
+curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://native1api.com/.env
+curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://native1api.com/.git/config
+curl --silent --show-error --output /dev/null --write-out '%{http_code}\n' https://native1api.com/data/gateway.sqlite
 
 # Admin API on the storefront must return 404, even with spoofed proxy headers.
-curl --silent --show-error --include https://example.com/api/auth/login \
+curl --silent --show-error --include https://native1api.com/api/auth/login \
   --header 'Content-Type: application/json' \
-  --header 'X-Forwarded-Host: admin.example.com' \
+  --header 'X-Forwarded-Host: admin.native1api.com' \
   --header 'X-Forwarded-For: 192.0.2.123' \
   --header 'X-Real-IP: 192.0.2.123' \
   --header 'CF-Connecting-IP: 192.0.2.123' \
   --data '{}'
 
 # Same empty login on admin should reach the handler: expect 400 Password is required.
-curl --silent --show-error --include https://admin.example.com/api/auth/login \
+curl --silent --show-error --include https://admin.native1api.com/api/auth/login \
   --header 'Content-Type: application/json' --data '{}'
 
 # Credentialed API CORS: inspect Allow-Origin (exact origin) and Allow-Credentials.
-curl --silent --show-error --include --request OPTIONS https://example.com/api/user/keys \
-  --header 'Origin: https://example.com' \
+curl --silent --show-error --include --request OPTIONS https://native1api.com/api/user/keys \
+  --header 'Origin: https://native1api.com' \
   --header 'Access-Control-Request-Method: GET'
-curl --silent --show-error --include --request OPTIONS https://admin.example.com/api/user/keys \
-  --header 'Origin: https://admin.example.com' \
+curl --silent --show-error --include --request OPTIONS https://admin.native1api.com/api/user/keys \
+  --header 'Origin: https://admin.native1api.com' \
   --header 'Access-Control-Request-Method: GET'
 
 # Installer routing check: expect text/plain, not HTML. Download only; do not execute.
 curl --fail --silent --show-error --dump-header - \
-  --output /tmp/native1api-installer-smoke.txt 'https://example.com/i?tool=cursor&os=linux'
+  --output /tmp/native1api-installer-smoke.txt 'https://native1api.com/i?tool=cursor&os=linux'
 ```
 
-Also inspect authenticated browser cookies after a deliberate manual login: customer/OAuth cookies should have the shared domain; `admin_session` must not have a Domain attribute; session cookies must be Secure/HttpOnly. Check externally that port 8787 is unreachable. A host-spoof smoke check is not a complete security audit or proof of rate-limit client-IP correctness; inspect trusted ingress observations on your actual topology.
+Also inspect authenticated browser cookies after a deliberate manual login: customer/OAuth cookies should have the shared domain (`.native1api.com`); `admin_session` must not have a Domain attribute; session cookies must be Secure/HttpOnly. Check externally that port 8787 is unreachable. A host-spoof smoke check is not a complete security audit or proof of rate-limit client-IP correctness; inspect trusted ingress observations on your actual topology.
 
 For the first authenticated gateway request, create a customer key in the UI (`/keys`) using your own verified account. Copy it at creation time and store it securely: API key listings do not return the original secret later. Use a **customer key issued by your gateway**, not `ADMIN_PASSWORD`, a session cookie, or an upstream APInex provider key.
 
 The literal environment assignments below are an example only. Replace the sample key locally; it will not authenticate. Environment variables are not a secret vault, and pasting a real assignment can expose it in shell history/process inspection. Prefer your usual secure local credential-loading method and do not save the command with a real key.
 
 ```sh
-env NATIVE1API_BASE_URL='https://example.com/v1' \
+env NATIVE1API_BASE_URL='https://native1api.com/v1' \
     NATIVE1API_API_KEY='sk-REPLACE_WITH_A_REAL_CUSTOMER_KEY' \
     sh -c 'exec curl --fail-with-body --silent --show-error --max-time 15 \
       --header "Authorization: Bearer $NATIVE1API_API_KEY" \

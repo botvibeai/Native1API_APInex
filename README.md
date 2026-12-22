@@ -20,7 +20,7 @@ Native1API combines a multi-protocol LLM proxy (`/v1/chat/completions`, `/v1/mes
 - **Customer Portal & Usage Accounting**
   - Paid models charge the customer's local USD wallet; `free/*` models use their local subscription pool or daily allowance.
   - Configure RPM plans, subscriptions, promo codes, referrals, and balance/subscription vouchers.
-  - White-label branding defaults to **Native1API** (`https://native1api.com` / `https://api.native1api.com/v1`), customizable via `SITE_NAME`, `SITE_URL`, `API_BASE_URL`, `API_ORIGIN`, and `CONTACT_EMAIL`.
+  - White-label branding defaults to **Native1API** (`https://native1api.com` / `https://native1api.com/v1`), customizable via `SITE_NAME`, `SITE_URL`, `API_BASE_URL`, `API_ORIGIN`, and `CONTACT_EMAIL`.
 
 ## Supported API Endpoints
 
@@ -49,11 +49,15 @@ Copy `.env.example` to `.env` and configure:
 | `ADMIN_PASSWORD` | _(required)_ | Password to sign in at `/admin` |
 | `SITE_NAME` | `Native1API` | Public display brand name |
 | `SITE_URL` | `https://native1api.com` | Public storefront origin |
-| `API_BASE_URL` | `https://api.native1api.com/v1` | Customer-facing API base URL |
-| `API_ORIGIN` | `https://api.native1api.com` | Customer-facing API origin |
+| `API_BASE_URL` | `https://native1api.com/v1` | Customer-facing API base URL |
+| `API_ORIGIN` | `https://native1api.com` | Customer-facing API origin |
+| `ADMIN_ALLOWED_HOSTS` | `admin.native1api.com,native1api.com,www.native1api.com` | Allowed admin console hostnames |
+| `CORS_ORIGINS` | `https://native1api.com,https://www.native1api.com,https://admin.native1api.com` | Trusted credentialed `/api/*` browser origins |
+| `COOKIE_DOMAIN` | _(auto-derived `.native1api.com`)_ | Optional customer session cookie domain override |
 | `CONTACT_EMAIL` | `support@native1api.com` | Public contact email |
 | `GOOGLE_CLIENT_ID` | _(optional)_ | Google OAuth client ID for customer login |
 | `GOOGLE_CLIENT_SECRET` | _(optional)_ | Google OAuth client secret |
+| `GOOGLE_REDIRECT_URI` | _(auto-derived from `SITE_URL`)_ | Defaults to `https://native1api.com/api/user/auth/google/callback` |
 
 ## Commands
 

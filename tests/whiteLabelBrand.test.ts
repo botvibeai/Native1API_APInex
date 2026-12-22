@@ -101,3 +101,71 @@ test('sanitizeErrorMessage redacts apinex.bond upstream URLs and hostnames', () 
   const cleanedHost = sanitizeErrorMessage('DNS lookup failed for api.apinex.bond and apinex.bond')
   assert.ok(!cleanedHost.includes('apinex.bond'))
 })
+
+test('Native1API.com domain config normalizes mixed-case URLs, OAuth redirect, cookie domain, and repo configs', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { googleRedirectUri, siteBaseUrl } = await import('../server/googleAuth.js')
+  const { resolveCookieDomain } = await import('../server/auth.js')
+
+  const prevSite = process.env.SITE_URL
+  const prevApp = process.env.APP_URL
+  const prevBase = process.env.API_BASE_URL
+  const prevOrigin = process.env.API_ORIGIN
+  const prevRedirect = process.env.GOOGLE_REDIRECT_URI
+  const prevCookieDomain = process.env.COOKIE_DOMAIN
+  const prevNodeEnv = process.env.NODE_ENV
+
+  try {
+    delete process.env.API_BASE_URL
+    delete process.env.API_ORIGIN
+    delete process.env.GOOGLE_REDIRECT_URI
+    delete process.env.COOKIE_DOMAIN
+    process.env.SITE_URL = 'https://Native1API.com/'
+    process.env.NODE_ENV = 'production'
+
+    assert.equal(siteUrl(), 'https://native1api.com')
+    assert.equal(apiBaseUrl(), 'https://native1api.com/v1')
+    assert.equal(apiOrigin(), 'https://native1api.com')
+    assert.equal(siteBaseUrl(), 'https://native1api.com')
+    assert.equal(googleRedirectUri(), 'https://native1api.com/api/user/auth/google/callback')
+    assert.equal(resolveCookieDomain(), '.native1api.com')
+
+    delete process.env.SITE_URL
+    delete process.env.APP_URL
+    assert.equal(googleRedirectUri(), 'https://native1api.com/api/user/auth/google/callback')
+    assert.equal(resolveCookieDomain(), '.native1api.com')
+
+    process.env.NODE_ENV = 'development'
+    assert.equal(resolveCookieDomain(), undefined)
+  } finally {
+    if (prevSite === undefined) delete process.env.SITE_URL
+    else process.env.SITE_URL = prevSite
+    if (prevApp === undefined) delete process.env.APP_URL
+    else process.env.APP_URL = prevApp
+    if (prevBase === undefined) delete process.env.API_BASE_URL
+    else process.env.API_BASE_URL = prevBase
+    if (prevOrigin === undefined) delete process.env.API_ORIGIN
+    else process.env.API_ORIGIN = prevOrigin
+    if (prevRedirect === undefined) delete process.env.GOOGLE_REDIRECT_URI
+    else process.env.GOOGLE_REDIRECT_URI = prevRedirect
+    if (prevCookieDomain === undefined) delete process.env.COOKIE_DOMAIN
+    else process.env.COOKIE_DOMAIN = prevCookieDomain
+    if (prevNodeEnv === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = prevNodeEnv
+  }
+
+  const envExample = readFileSync(new URL('../.env.example', import.meta.url), 'utf8')
+  assert.match(envExample, /^SITE_URL=https:\/\/native1api\.com$/m)
+  assert.match(envExample, /^API_BASE_URL=https:\/\/native1api\.com\/v1$/m)
+  assert.match(envExample, /^API_ORIGIN=https:\/\/native1api\.com$/m)
+  assert.match(envExample, /^ADMIN_ALLOWED_HOSTS=admin\.native1api\.com,native1api\.com,www\.native1api\.com$/m)
+
+  const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8')
+  assert.ok(!readme.includes('api.native1api.com'))
+  assert.ok(readme.includes('https://native1api.com/v1'))
+
+  const deploymentDoc = readFileSync(new URL('../docs/DEPLOYMENT.md', import.meta.url), 'utf8')
+  assert.ok(!deploymentDoc.includes('example.com'))
+  assert.ok(deploymentDoc.includes('https://native1api.com/api/user/auth/google/callback'))
+  assert.ok(deploymentDoc.includes('native1api.com, admin.native1api.com'))
+})

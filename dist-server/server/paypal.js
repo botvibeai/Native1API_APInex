@@ -52,7 +52,7 @@ function isTrustedReturnOrigin(candidate) {
             return true;
         const corsOrigins = (process.env.CORS_ORIGINS ?? '')
             .split(',')
-            .map((s) => s.trim().toLowerCase())
+            .map((s) => s.trim().replace(/\/+$/, '').toLowerCase())
             .filter(Boolean);
         return corsOrigins.includes(parsed.origin.toLowerCase());
     }

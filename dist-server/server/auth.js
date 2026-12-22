@@ -7,7 +7,8 @@ export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const USER_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /** @deprecated Kept for backwards compatibility */
 export const USER_SESSION_EXPIRES_AT = '9999-12-31T23:59:59.000Z';
-function cookieDomain() {
+import { siteUrl } from '../shared/brand.js';
+export function resolveCookieDomain() {
     // Share customer sessions across the public site hosts.
     // Admin cookies stay host-only (no domain) so they never leak to public sites.
     const explicit = process.env.COOKIE_DOMAIN?.trim();
@@ -16,11 +17,11 @@ function cookieDomain() {
     if (process.env.NODE_ENV !== 'production')
         return undefined;
     const rawSite = process.env.SITE_URL?.trim() || process.env.APP_URL?.trim();
-    const site = rawSite && rawSite !== 'MY_APP_URL' ? rawSite : '';
+    const site = rawSite && rawSite !== 'MY_APP_URL' ? rawSite : siteUrl();
     if (!site)
         return undefined;
     try {
-        const host = new URL(site).hostname.replace(/^www\./, '');
+        const host = new URL(site).hostname.toLowerCase().replace(/^www\./, '');
         if (!host || host === 'localhost' || host === '127.0.0.1')
             return undefined;
         return host.startsWith('.') ? host : `.${host}`;
@@ -35,19 +36,24 @@ const cookieBase = {
     secure: process.env.NODE_ENV === 'production',
     path: '/',
 };
-const userCookieBase = {
-    ...cookieBase,
-    ...(cookieDomain() ? { domain: cookieDomain() } : {}),
-};
+function userCookieOptions() {
+    const domain = resolveCookieDomain();
+    return {
+        ...cookieBase,
+        secure: process.env.NODE_ENV === 'production',
+        ...(domain ? { domain } : {}),
+    };
+}
 /** OAuth CSRF cookie must be readable on callback */
 export function oauthStateCookieOptions(maxAgeSec = 10 * 60) {
+    const domain = resolveCookieDomain();
     return {
         httpOnly: true,
         sameSite: 'lax',
         secure: process.env.NODE_ENV === 'production',
         path: '/',
         maxAge: maxAgeSec,
-        ...(cookieDomain() ? { domain: cookieDomain() } : {}),
+        ...(domain ? { domain } : {}),
     };
 }
 export function hashPassword(password) {
@@ -187,13 +193,13 @@ export function clearAdminSessionCookie(reply) {
 export function setUserSessionCookie(reply, sessionId, expiresAt) {
     const expiry = expiresAt ? new Date(expiresAt) : new Date(Date.now() + USER_SESSION_TTL_MS);
     reply.setCookie(USER_SESSION_COOKIE, sessionId, {
-        ...userCookieBase,
+        ...userCookieOptions(),
         expires: expiry,
         maxAge: Math.floor(USER_SESSION_TTL_MS / 1000),
     });
 }
 export function clearUserSessionCookie(reply) {
-    reply.clearCookie(USER_SESSION_COOKIE, userCookieBase);
+    reply.clearCookie(USER_SESSION_COOKIE, userCookieOptions());
     // Also clear legacy host-only cookie if present.
     reply.clearCookie(USER_SESSION_COOKIE, cookieBase);
 }
